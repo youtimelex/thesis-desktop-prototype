@@ -1,8 +1,8 @@
 {
   "installer": "vini-npm",
-  "generation": "8303ddc6-db8f-4eae-9220-5f806930feda",
+  "generation": "ec7fc589-0260-4235-92dd-33129f4a1c4f",
   "distribution": {
-    "version": "0.1.0-alpha.14",
+    "version": "0.1.0-alpha.15",
     "ui": "@vini-ds/ui",
     "tokens": "@vini-ds/tokens",
     "agent": "@vini-ds/agent"
@@ -12,5 +12,5 @@
   "entryMode": "preserved-manual",
   "configTable": "[mcp_servers.vini-ds]\ncommand = \"node\"\nargs = [\"/Users/aleksandrcagan/thesis/mvp0-desktop-vini-focus-preview/.vini-ds/npm-launcher.mjs\"]\nenabled = true\nstartup_timeout_sec = 10",
   "skillSha256": "c2a2a0e901a0ee074c6e9a326a58199d05616b81c76340b593cd19d992e050c1",
-  "launcherSha256": "a839349c980129fc1a186cf3ba04943b0f0f348a20ffa427ed3d2980f6439fda"
+  "launcherSha256": "61158e0cd3e7125487de283da364a0fed0e30c667c43edbfd05d1a59740fa241"
 }

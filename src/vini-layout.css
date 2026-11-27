@@ -43,7 +43,6 @@ body { font-family:var(--font-default); }
 .vini-material-tabs small { font-size:11px; font-weight:400; }
 .search-input > [data-slot] { flex:1; min-width:0; }
 .settings-control-row > :last-child { max-width:260px; }
-.assistant-composer:focus-within { border-color:var(--acc-border); }
 
 .settings-control-row > [data-slot="select"] { width:260px; max-width:55%; flex-shrink:0; }
 .settings-control-row > div { flex:1; }
@@ -152,10 +151,6 @@ body { font-family:var(--font-default); }
 .transcript-sticky-header { position:sticky;top:0;z-index:6;background:var(--main-base);padding-top:8px; }
 .transcript-sticky-header > .section-heading { margin-top:0; margin-bottom:var(--vini-base-spacing-300); }
 .transcript-sticky-header .transcript-find-panel { position:static;margin-top:0; }
-/* Genuine VINi InputGroup owns composer border, input and action states. */
-.assistant-composer,.assistant-layout--record .assistant-composer { padding:0;border:0;background:transparent;border-radius:0; }
-.vini-composer-input [data-slot="input-group-addon"] { justify-content:flex-end; }
-.vini-composer-input textarea { resize:vertical;min-height:48px;max-height:150px; }
 .linear-card .record-chat-card { height:max(300px,calc(100dvh - 282px)); }
 
 /* Round 3: restore VINi native tab sizing, quiet outer shell, read-only placement. */
@@ -190,7 +185,7 @@ body,.desktop-app { background:var(--main-space); }
 .list-detail-app .player-dock { grid-template-columns:minmax(110px,24%) minmax(150px,1fr) max-content; }
 .player-options { min-width:max-content; }
 .player-options > button { flex-shrink:0; }
-.summary-actions { display:flex;align-items:center;gap:4px; }
+.record-material-actions { display:flex;align-items:center;gap:var(--vini-base-spacing-200); }
 .record-title-with-type { display:flex;align-items:center;gap:12px; }
 .record-title-with-type > span { flex-shrink:0;display:flex;color:var(--main-icon); }
 .linear-card .record-inner:has(.transcript-card) { padding-top:0; }
@@ -366,10 +361,7 @@ body,.desktop-app { background:var(--main-space); }
  .dashboard-shell .linear-view.mode-list .records-pane .compact-row-content .compact-row-meta {grid-column:1;grid-row:2;}
  .dashboard-shell .linear-view.mode-list .records-pane .compact-row-content .compact-row-meta:has(.row-kind) {white-space:normal;overflow:visible;}
  .dashboard-shell .linear-view.mode-list .records-pane .compact-row-content .row-kind {white-space:normal;overflow:visible;overflow-wrap:anywhere;}
- .compact-row-time {display:contents;}
- .dashboard-shell .linear-view.mode-list .records-pane .compact-row-time .row-date {grid-column:2;grid-row:1;text-align:right;}
- .dashboard-shell .linear-view.mode-list .records-pane .compact-row-time .row-duration {grid-column:2;grid-row:2;text-align:right;}
- .compact-row-time>i {display:none;}
+ .compact-row-time {grid-column:2;grid-row:1;}
  .dashboard-shell .linear-view.mode-list .records-pane .compact-row-meta:has(.row-kind) .row-area,
  .dashboard-shell .linear-view.mode-list .records-pane .compact-row-meta:has(.row-kind)>i {display:none;}
 }

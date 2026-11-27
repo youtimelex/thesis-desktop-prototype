@@ -1,5 +1,5 @@
 import { Alert, AlertDescription, Button as VButton, FieldGroup, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@vini-ds/ui';
-import { Input } from '@vini-ds/ui';
+import { Input, type DialogPopupProps } from '@vini-ds/ui';
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { areaAvailable, areaName, dateLabel, draftDestinationAvailable, formatTime, meetingDuration, meetingLabel, normalizeMeetingUrl, waitingReason } from './model.ts';
 import { backLabel, useNav } from './navigation.tsx';
@@ -62,12 +62,12 @@ export function ImportDialog({ open, onClose, initialArea }: { open: boolean; on
   </form></Modal>;
 }
 
-export function MeetingDialog({ open, onClose, initialArea, initialTitle = '' }: { open: boolean; onClose: () => void; initialArea: string; initialTitle?: string }) {
+export function MeetingDialog({ open, onClose, initialArea, initialTitle = '', initialUrl = '', finalFocus }: { open: boolean; onClose: () => void; initialArea: string; initialTitle?: string; initialUrl?: string; finalFocus?: DialogPopupProps['finalFocus'] }) {
   const { state, dispatch, notify } = useStore(); const { go } = useNav();
   const [area, setArea] = useState(initialArea);
-  const [url, setUrl] = useState(''); const [title, setTitle] = useState(''); const [name, setName] = useState(state.settings.agentName); const [custom, setCustom] = useState(false); const [error, setError] = useState('');
+  const [url, setUrl] = useState(initialUrl); const [title, setTitle] = useState(''); const [name, setName] = useState(state.settings.agentName); const [custom, setCustom] = useState(false); const [error, setError] = useState('');
   const missingProfile = new URLSearchParams(location.search).get('bridge-profile') === 'missing';
-  useEffect(() => { if (open) { setArea(initialArea); setUrl(''); setTitle(initialTitle); setError(''); setName(state.settings.agentName); setCustom(!['Тезис Агент', 'Агент admin'].includes(state.settings.agentName)); } }, [open, initialArea, initialTitle]);
+  useEffect(() => { if (open) { setArea(initialArea); setUrl(initialUrl); setTitle(initialTitle); setError(''); setName(state.settings.agentName); setCustom(!['Тезис Агент', 'Агент admin'].includes(state.settings.agentName)); } }, [open, initialArea, initialTitle, initialUrl]);
   const existing = state.meetings.find(m => m.url === normalizeMeetingUrl(url) && m.server === state.server?.address && ['connecting', 'waiting', 'recording'].includes(m.stage));
   const submit = () => {
     const normalized = normalizeMeetingUrl(url);
@@ -77,9 +77,9 @@ export function MeetingDialog({ open, onClose, initialArea, initialTitle = '' }:
     if (existing) { onClose(); go({ page: 'meeting', id: existing.id }); return; }
     dispatch({ type: 'connect-meeting', meeting: { id: crypto.randomUUID(), url: normalized, title: title.trim() || 'Встреча по ссылке', agentName: name.trim(), areaId: area, server: state.server.address, stage: 'connecting', startedAt: Date.now(), pausedMs: 0, failOnce: new URLSearchParams(location.search).get('bridge-outcome') === 'error' } }); onClose(); notify('Демонстрация подключения агента');
   };
-  return <Modal open={open} onClose={onClose} title="Записать встречу" description="Демонстрация: агент не подключается к встрече, запись имитируется." className="meeting-modal"><form onSubmit={e => { e.preventDefault(); submit(); }}>
+  return <Modal open={open} onClose={onClose} finalFocus={finalFocus} title="Записать встречу" description="Демонстрация: агент не подключается к встрече, запись имитируется." className="meeting-modal"><form onSubmit={e => { e.preventDefault(); submit(); }}>
     <FieldGroup className="creation-form-fields">{missingProfile && <Alert role="note" className="vini-inline-notice"><Icon alert name="warning" /><AlertDescription>Профиль агента не настроен. Подключение новых встреч недоступно.</AlertDescription></Alert>}
-    <Field label="Ссылка на встречу" hint="Вставьте ссылку из приглашения." error={error}><Input data-vini-input="true" type="url" autoFocus aria-label="Ссылка на встречу" placeholder="https://meet.company.ru/room" value={url} onChange={e => { setUrl(e.target.value); setError(''); }} /></Field>
+    <Field label="Ссылка на встречу" hint={initialUrl ? 'Демонстрационную ссылку можно заменить ссылкой из приглашения.' : 'Вставьте ссылку из приглашения.'} error={error}><Input data-vini-input="true" type="url" autoFocus aria-label="Ссылка на встречу" placeholder="https://meet.company.ru/room" value={url} onChange={e => { setUrl(e.target.value); setError(''); }} /></Field>
     {existing && <Alert role="note" className="vini-inline-notice"><AlertDescription>Для этой ссылки уже есть демонстрационное подключение. При продолжении оно откроется.</AlertDescription></Alert>}
     <Field label="Имя во встрече" hint="Имя для демонстрации. Реальные участники его не увидят."><Select label="Имя во встрече" value={custom ? 'custom' : name} options={[{ value: 'Тезис Агент', label: 'Тезис Агент' }, { value: 'Агент admin', label: 'Агент admin' }, { value: 'custom', label: 'Своё имя' }]} onChange={value => { setCustom(value === 'custom'); setName(value === 'custom' ? '' : value); }} /></Field>
     {custom && <Field label="Своё имя"><Input data-vini-input="true" aria-label="Своё имя" value={name} onChange={e => setName(e.target.value)} maxLength={60} /></Field>}

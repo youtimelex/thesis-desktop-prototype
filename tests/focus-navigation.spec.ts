@@ -1,19 +1,85 @@
 import { test, expect } from '@playwright/test';
 
+test.describe('Home demo schedule', () => {
+  test.use({ timezoneId: 'Europe/Moscow' });
+
+  test('marks today and pages through meeting dates across a year boundary', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-31T00:30:00+03:00'));
+    await page.goto('/?preview=1#/home');
+
+    const upcoming = page.getByRole('region', { name: 'Ближайшие совещания' });
+    const days = upcoming.getByRole('list', { name: 'Демонстрационное расписание' }).getByRole('listitem');
+    const previous = upcoming.getByRole('button', { name: 'Предыдущие даты' });
+    const next = upcoming.getByRole('button', { name: 'Следующие даты' });
+    await expect(days).toHaveCount(3);
+    const today = days.nth(0).locator('time[aria-current="date"]');
+    await expect(today).toHaveAttribute('datetime', '2026-12-31');
+    await expect(today.locator('.home-schedule-day-number')).toHaveText('31');
+    await expect(today.getByText('четверг', { exact: true })).toBeVisible();
+    await expect(days.nth(0).getByText('Встреч нет')).toBeVisible();
+    await expect(days.nth(0).getByRole('button')).toHaveCount(0);
+    await expect(days.nth(1).locator('time').first()).toHaveAttribute('datetime', '2027-01-01');
+    await expect(days.nth(1).getByText('10:00 · VINTEO · Тезис Агент · Личное', { exact: true })).toBeVisible();
+    const sameDayMeetings = days.nth(1).getByRole('button');
+    await expect(sameDayMeetings).toHaveCount(2);
+    await expect(sameDayMeetings.nth(0)).toHaveAccessibleName('Настроить встречу «Проектный комитет»');
+    await expect(sameDayMeetings.nth(1)).toHaveAccessibleName('Настроить встречу «Обсуждение итогов»');
+    await sameDayMeetings.nth(1).press('Enter');
+    const setup = page.getByRole('dialog', { name: 'Записать встречу' });
+    await expect(setup.getByRole('textbox', { name: 'Название записи' })).toHaveValue('Обсуждение итогов');
+    await expect(setup.getByRole('textbox', { name: 'Ссылка на встречу' })).toHaveValue('https://telemost.example/project-review');
+    await page.keyboard.press('Escape');
+    await expect(sameDayMeetings.nth(1)).toBeFocused();
+    await expect(days.nth(2).locator('time').first()).toHaveAttribute('datetime', '2027-01-02');
+    await expect(days.nth(2).getByText('14:30 · Zoom · Тезис Агент · Личное', { exact: true })).toBeVisible();
+    await expect(days.nth(2).getByRole('button', { name: 'Настроить встречу «Подготовка пилота»' })).toBeVisible();
+
+    await page.evaluate(() => document.fonts.ready);
+    const surface = upcoming.locator('.home-schedule-surface');
+    const surfaceHeight = () => surface.evaluate(element => element.getBoundingClientRect().height);
+    const firstPageHeight = await surfaceHeight();
+    await expect(previous).toBeDisabled();
+    await next.press('Enter');
+    await expect(next).toBeDisabled();
+    await expect(upcoming.getByRole('status')).toHaveText('Страница расписания 2 из 2');
+    await expect(days.nth(0).locator('time').first()).toHaveAttribute('datetime', '2027-01-03');
+    await expect(days.nth(0).getByText('11:00 · Яндекс Телемост · Тезис Агент · Личное', { exact: true })).toBeVisible();
+    await expect(days.nth(2).getByRole('button')).toHaveCount(1);
+    await expect(today).toHaveCount(0);
+    expect(await surfaceHeight()).toBeLessThan(firstPageHeight);
+    await previous.click();
+    await expect(previous).toBeDisabled();
+    await expect(today).toBeVisible();
+    expect(await surfaceHeight()).toBeCloseTo(firstPageHeight);
+  });
+});
+
 // The preview query keeps model edits in memory; each Playwright context is
 // separate from the user's browser and never loads data into localStorage.
 test('creation controls expose their visible field labels', async ({ page }) => {
   await page.goto('/?preview=1#/home');
-  await page.getByRole('button', { name: 'Настроить', exact: true }).first().click();
+  const upcoming = page.getByRole('region', { name: 'Ближайшие совещания' });
+  await expect(upcoming.getByText(/^Настройка по ссылке/)).toHaveCount(0);
+  const projectMeeting = upcoming.getByRole('button', { name: 'Настроить встречу «Проектный комитет»' });
+  await expect(projectMeeting.locator('..')).toHaveCSS('opacity', '1');
+  await expect(projectMeeting).toHaveCSS('border-top-width', '0px');
+  await expect(upcoming.locator('.home-event-row [title]')).toHaveCount(0);
+  await projectMeeting.click();
   const meeting = page.getByRole('dialog', { name: 'Записать встречу' });
-  await expect(meeting.getByRole('combobox', { name: 'Имя во встрече', exact: true })).toBeVisible();
-  await expect(meeting.getByRole('textbox', { name: 'Название записи', exact: true })).toBeVisible();
+  await expect(meeting.getByText('Демонстрация: агент не подключается к встрече, запись имитируется.')).toBeVisible();
+  await expect(meeting.getByRole('textbox', { name: 'Ссылка на встречу', exact: true })).toHaveValue('https://vks.sever.example/project-committee');
+  await expect(meeting.getByRole('combobox', { name: 'Имя во встрече', exact: true })).toContainText('Тезис Агент');
+  await expect(meeting.getByRole('textbox', { name: 'Название записи', exact: true })).toHaveValue('Проектный комитет');
+  await expect(meeting.getByRole('combobox', { name: 'Пространство', exact: true })).toHaveValue('Личное');
   await meeting.getByRole('combobox', { name: 'Имя во встрече', exact: true }).click();
   await page.getByRole('option', { name: 'Своё имя', exact: true }).click();
   await expect(meeting.getByRole('textbox', { name: 'Своё имя', exact: true })).toBeVisible();
   await meeting.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(projectMeeting).toBeFocused();
 
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(2);
+  await expect(page.getByRole('menuitem', { name: 'Записать встречу', exact: true })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Загрузить файл', exact: true }).click();
   const upload = page.getByRole('dialog', { name: 'Загрузить запись' });
   await upload.getByLabel('Аудио- или видеофайл').setInputFiles({ name: 'example.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('test') });
@@ -37,7 +103,13 @@ for (const width of [1280, 900]) {
     const records = toolbar.getByRole('button', { name: 'Записи', exact: true });
     const actions = toolbar.getByRole('button', { name: 'Действия', exact: true });
     const share = toolbar.getByRole('button', { name: 'Поделиться', exact: true });
-    for (const control of [back, records, actions, share]) await expect(control).toBeVisible();
+    for (const control of [back, records, actions, share]) {
+      await expect(control).toBeVisible();
+      await expect(control).toHaveCSS('height', '28px');
+      const icon = control.locator('.material-symbols-rounded');
+      await expect(icon).toHaveCSS('width', '16px');
+      await expect(icon).toHaveCSS('height', '16px');
+    }
     await expect(toolbar.getByRole('navigation')).toHaveCount(0);
     await expect(page.locator('.record-context-header')).toHaveCount(0);
     const bounds = await toolbar.boundingBox();
@@ -449,6 +521,34 @@ test('scoped assistant lists, conversations and new dialogs keep one Assistant b
   await expect(page).toHaveURL(/#\/spaces\/project\/assistant\?area=project&folder=project-planning$/);
   await expect(page.getByRole('heading', { name: 'Ассистент', exact: true })).toBeVisible();
   await expect(breadcrumb.getByRole('button', { name: 'Ассистент', exact: true })).toHaveCount(0);
+});
+
+test('space records keep date and duration together and open Assistant from More', async ({ page }) => {
+  await page.setViewportSize({ width: 1197, height: 901 });
+  await page.goto('/?preview=1#/spaces/demo-scale-platform');
+
+  const list = page.getByRole('region', { name: 'Список записей' });
+  const record = list.getByRole('button', { name: /^Рабочая синхронизация: разработка платформы \(демо\),/ });
+  await expect(record).toBeVisible();
+  const [titleCenter, dateCenter, durationCenter] = await record.evaluate(element =>
+    ['.compact-row-top', '.row-date', '.row-duration'].map(selector => {
+      const bounds = element.querySelector(selector)!.getBoundingClientRect();
+      return bounds.top + bounds.height / 2;
+    }),
+  );
+  expect(dateCenter).toBeCloseTo(durationCenter, 0);
+  expect(titleCenter).toBeCloseTo(dateCenter, 0);
+
+  const header = page.locator('.library-panel-header');
+  await expect(header.getByRole('button', { name: 'Ассистент', exact: true })).toHaveCount(0);
+  const more = header.getByRole('button', { name: 'Ещё', exact: true });
+  await expect(more.locator('.material-symbols-rounded')).toHaveText('more_vert');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  const menu = page.getByRole('menu');
+  await menu.getByRole('menuitem', { name: 'Ассистент', exact: true }).click();
+  await expect(page).toHaveURL(/#\/spaces\/demo-scale-platform\/assistant\/[^?]+\?area=demo-scale-platform$/);
+  await expect(page.getByRole('textbox', { name: 'Вопрос Ассистенту' })).toBeVisible();
 });
 
 test('a direct record link does not invent a source collection', async ({ page }) => {

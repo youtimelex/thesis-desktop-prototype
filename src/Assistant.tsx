@@ -1,8 +1,8 @@
 import { PageHeader, PanelHeader } from './PageHeader.tsx';
 import { createPortal } from 'react-dom';
-import { Item, ItemGroup, ItemMedia, ItemContent, ItemTitle, ItemDescription, ItemActions, Checkbox, Empty as VEmpty, EmptyHeader, EmptyDescription, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, InputGroupInput, Message, MessageGroup, MessageContent, MessageFooter, Bubble, BubbleContent, Button as VButton, Alert, AlertDescription, AlertAction, Loader, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup, DropdownMenuLabel } from '@vini-ds/ui';
-import { InputGroup, InputGroupTextarea, InputGroupAddon, InputGroupButton, Input, Textarea, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@vini-ds/ui';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { Item, ItemGroup, ItemMedia, ItemContent, ItemTitle, ItemDescription, ItemActions, Checkbox, Empty as VEmpty, EmptyHeader, EmptyDescription, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, InputGroupInput, Message, MessageGroup, MessageContent, MessageFooter, Bubble, BubbleContent, Button as VButton, Alert, AlertDescription, AlertAction, Marker, MarkerContent, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup, DropdownMenuLabel } from '@vini-ds/ui';
+import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, InputGroup, PromptComposer, PromptComposerParameterLabel, InputGroupAddon, InputGroupButton, Input, Textarea, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@vini-ds/ui';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 import './record-history.css';
 import './assistant-list.css';
 import { OWNER } from './fixtures.ts';
@@ -10,7 +10,15 @@ import { SOURCE_NAMES, areaAvailable, areaName, canRead, dateLabel, dialogMatche
 import { useNav } from './navigation.tsx';
 import { useStore } from './store.tsx';
 import { Button, Confirm, Empty, Field, Icon, IconButton, Markdown, Menu, MenuItem, Modal, SecondaryPane, Select } from './ui.tsx';
-import type { AssistantDialog, Scope, Snapshot, Turn } from './types.ts';
+import type { AssistantDialog, AssistantSkill, Scope, Snapshot, Turn } from './types.ts';
+
+const assistantSkills: { id: AssistantSkill; label: string }[] = [
+  { id: 'summary', label: 'Краткое резюме' },
+  { id: 'decisions', label: 'Принятые решения' },
+  { id: 'next-steps', label: 'Следующие шаги' },
+];
+const draftLimit = 2000;
+const maxAttachments = 3;
 
 function dayLabel(date: number) {
   const d = new Date(date); const today = new Date(); const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
@@ -149,24 +157,15 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   const sourceMismatch = Boolean(origin && dialog && (dialog.scope.areaId!==origin.areaId || origin.kind==='folder' && dialog.scope.folderId!==origin.folderId));
   const linkedRecord = embeddedRecordId ? state.records.find(r => r.id === embeddedRecordId) : undefined;
   const [sources, setSources] = useState(false); const [copyText, setCopyText] = useState<string | null>(null);
+  const [composerDialog, setComposerDialog] = useState<'voice' | 'model' | null>(null);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const conversation = useRef<HTMLDivElement>(null); const composer = useRef<HTMLTextAreaElement>(null); const latestQuestion = useRef<HTMLDivElement>(null);
   const restoredSource = useRef(false); const turnCount = dialog?.turns.length ?? 0;
   const previousTurns = useRef({ id, count: turnCount });
   useLayoutEffect(() => {
-    const field = composer.current; if (!field) return;
-    const resize = () => {
-      field.style.height = '0px';
-      const required = field.scrollHeight;
-      field.style.height = `${Math.min(150, Math.max(36, required))}px`;
-      field.style.overflowY = required > 150 ? 'auto' : 'hidden';
-    };
-    resize();
-    let width = field.clientWidth;
-    const observer = new ResizeObserver(() => { if (field.clientWidth !== width) { width = field.clientWidth; resize(); } });
-    observer.observe(field);
-    return () => observer.disconnect();
-  }, [id, dialog?.draft]);
-
+    if (composer.current) composer.current.maxLength = draftLimit;
+  }, [dialog?.id]);
 
   useLayoutEffect(() => {
     const viewport = conversation.current; if (!viewport || !id) return;
@@ -187,12 +186,40 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
     if (id && previous.id === id && turnCount > previous.count && conversation.current && latestQuestion.current) conversation.current.scrollTop += latestQuestion.current.getBoundingClientRect().top - conversation.current.getBoundingClientRect().top - 28;
     previousTurns.current = { id, count: turnCount };
   }, [id, turnCount]);
-  useEffect(() => { if (id) { setSources(false); if (!embedded && !restoredSource.current) requestAnimationFrame(() => composer.current?.focus({ preventScroll: true })); } }, [id, embedded]);
+  useEffect(() => { if (id) { setSources(false); setComposerDialog(null); if (!embedded && !restoredSource.current) requestAnimationFrame(() => composer.current?.focus({ preventScroll: true })); } }, [id, embedded]);
 
   const offline = state.settings.network === 'offline'; const pendingTurn = dialog?.turns.find(t => t.status === 'pending'); const invalid = dialog ? sourceError(state, dialog.scope) : null;
   const sourcesLocked = Boolean(dialog && (dialog.turns.length > 0 || dialog.recordContextId));
   const send = () => { if (!dialog || !dialog.draft.trim() || pendingTurn || offline) return; if (invalid) { if (!embedded) setSources(true); return; } dispatch({ type: 'send', id: dialog.id, turnId: crypto.randomUUID(), now: Date.now(), failOnce: new URLSearchParams(location.search).get('assistant-outcome') === 'error' && !dialog.turns.length }); };
   const stop = (turn: Turn) => { if (dialog) dispatch({ type: 'stop-turn', id: dialog.id, turnId: turn.id, now: Date.now() }); };
+  const setDraft = (draft: string) => {
+    if (dialog) dispatch({ type: 'update-dialog', id: dialog.id, patch: { draft }, now: Date.now() });
+  };
+  const setSkill = (skill?: AssistantSkill) => {
+    if (dialog) dispatch({ type: 'update-dialog', id: dialog.id, patch: { skill }, now: Date.now() });
+  };
+  const addFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (!dialog || !files.length) return;
+    const available = maxAttachments - (dialog.draftAttachments?.length ?? 0);
+    setReadingFiles(true);
+    try {
+      const accepted = files.filter(file => /\.txt$/i.test(file.name) && file.size > 0 && file.size <= 16_384);
+      if (accepted.length !== files.length || accepted.length > available) {
+        notify('Можно приложить до трёх непустых файлов TXT размером до 16 КБ каждый.');
+      }
+      const attachments = await Promise.all(accepted.slice(0, available).map(async file => ({
+        id: crypto.randomUUID(), name: file.name, text: await file.text(),
+      })));
+      if (attachments.length) dispatch({ type: 'add-assistant-attachments', id: dialog.id, attachments });
+    } catch {
+      notify('Не удалось прочитать файл. Попробуйте выбрать его ещё раз.');
+    } finally {
+      setReadingFiles(false);
+    }
+  };
+  const skillLabel = assistantSkills.find(skill => skill.id === dialog?.skill)?.label ?? 'Навык не выбран';
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); notify('Ответ скопирован'); } catch { setCopyText(text); } };
   const openSource = (event: MouseEvent<HTMLElement>, turn: Turn, source: Snapshot) => {
     if (!dialog) return;
@@ -239,7 +266,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
             return <MessageGroup className="assistant-turn" key={turn.id} data-turn-id={turn.id}>
               <Message align="end" className="assistant-message" aria-label="Ваш вопрос" role="group" ref={i === dialog.turns.length - 1 ? latestQuestion : undefined}><MessageContent><Bubble variant="default" align="end"><BubbleContent className="assistant-question-text" data-testid="question-bubble">{turn.question}</BubbleContent></Bubble></MessageContent></Message>
               <Message align="start" className="assistant-message" role="group" aria-label="Ответ Ассистента"><MessageContent className="answer-content">
-                {!turnAccessible(state, turn) ? <Alert role="status"><Icon alert name="warning" size={19}/><AlertDescription>Источник недоступен. Ответ скрыт, пока доступ не восстановлен.</AlertDescription>{!embedded && <AlertAction><Button small variant="ghost" onClick={() => setSources(true)}>Посмотреть источники</Button></AlertAction>}</Alert> : turn.status === 'pending' ? <div className="assistant-pending"><span className="assistant-pending-message" role="status"><Loader aria-hidden="true" size="20"/>Готовим ответ…</span><Button small variant="ghost" icon="stop" onClick={() => stop(turn)}>Остановить</Button></div> : turn.status === 'stopped' || turn.status === 'error' ? <Alert variant={turn.status === 'error' ? 'destructive' : 'default'} role={turn.status === 'error' ? 'alert' : 'status'}><AlertDescription><p>{turn.status === 'stopped' ? 'Ответ остановлен. Вопрос и источники сохранены.' : sourcesLocked ? turn.error?.replace('Измените выбор записей.', 'Чтобы выбрать другие источники, начните новый диалог.') : turn.error}</p>{retryDisabled && <p>{offline ? 'Подключитесь к сети, чтобы повторить запрос.' : !sourcesAccessible ? 'Один из исходных материалов недоступен.' : 'Дождитесь текущего ответа.'}</p>}</AlertDescription><AlertAction><Button small variant="ghost" icon="rewind" disabled={retryDisabled} onClick={() => dispatch({ type: 'retry-turn', id: dialog.id, turnId: turn.id, now: Date.now() })}>Повторить запрос</Button></AlertAction></Alert> : <>
+                {!turnAccessible(state, turn) ? <Alert role="status"><Icon alert name="warning" size={19}/><AlertDescription>Источник недоступен. Ответ скрыт, пока доступ не восстановлен.</AlertDescription>{!embedded && <AlertAction><Button small variant="ghost" onClick={() => setSources(true)}>Посмотреть источники</Button></AlertAction>}</Alert> : turn.status === 'pending' ? <Marker role="status"><MarkerContent shimmer>Готовим ответ…</MarkerContent></Marker> : turn.status === 'stopped' || turn.status === 'error' ? <Alert variant={turn.status === 'error' ? 'destructive' : 'default'} role={turn.status === 'error' ? 'alert' : 'status'}><AlertDescription><p>{turn.status === 'stopped' ? 'Ответ остановлен. Вопрос и источники сохранены.' : sourcesLocked ? turn.error?.replace('Измените выбор записей.', 'Чтобы выбрать другие источники, начните новый диалог.') : turn.error}</p>{retryDisabled && <p>{offline ? 'Подключитесь к сети, чтобы повторить запрос.' : !sourcesAccessible ? 'Один из исходных материалов недоступен.' : 'Дождитесь текущего ответа.'}</p>}</AlertDescription><AlertAction><Button small variant="ghost" icon="rewind" disabled={retryDisabled} onClick={() => dispatch({ type: 'retry-turn', id: dialog.id, turnId: turn.id, now: Date.now() })}>Повторить запрос</Button></AlertAction></Alert> : <>
                   <div className="answer-notices">{[...new Set(usedSources(turn).map(s => s.notice).filter(Boolean))].map(n => <span key={n}>{n}</span>)}</div><Bubble variant="muted" align="start"><BubbleContent><Markdown>{turn.answer}</Markdown></BubbleContent></Bubble>
                   {usedSources(turn).length > 0 && <div className="answer-sources">
                     <span className="answer-sources-label">Источники ответа</span>
@@ -262,14 +289,95 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
             </MessageGroup>;
           })}
         </div></div>
-        <div className="composer-area">{!embedded && <div className="composer-context">
-          {origin && <VButton size="400" variant="text" startIcon={<Icon name="arrowLeft" size={16}/>} disabled={!originAvailable} onClick={()=>go({page:originSearch?'search':'library',scope:origin})}>К исходному списку</VButton>}
-          <div className="composer-source-row"><span className="composer-context-label">Контекст:</span><VButton className="composer-sources" size="400" variant="text" type="button" aria-label={`Источники ответа: ${scopeLabel(state, dialog.scope)}`} onClick={() => setSources(true)} startIcon={<Icon name="filters" size={16} />} endIcon={<Icon name="down" size={13} />}>{scopeLabel(state, dialog.scope)}</VButton><TooltipProvider><Tooltip><TooltipTrigger render={<span className="composer-materials">{scopeMaterials(state, dialog.scope)}</span>} /><TooltipContent>Доступные материалы для следующего вопроса</TooltipContent></Tooltip></TooltipProvider></div>
-          </div>}<form className="assistant-composer" onSubmit={e => { e.preventDefault(); send(); }}><InputGroup className="vini-composer-input"><InputGroupTextarea ref={composer} aria-label="Вопрос Ассистенту" placeholder="Спросите Ассистента…" rows={1} maxLength={2000} value={dialog.draft} onChange={e => dispatch({ type: 'update-dialog', id: dialog.id, patch: { draft: e.target.value }, now: Date.now() })} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} /><InputGroupAddon align="inline-end">{pendingTurn ? <InputGroupButton iconOnly type="button" aria-label="Остановить ответ" onClick={() => stop(pendingTurn)}><Icon name="stop" size={18} weight="fill" /></InputGroupButton> : <InputGroupButton iconOnly variant="secondary" type="submit" aria-label="Отправить вопрос" disabled={!dialog.draft.trim() || offline || Boolean(invalid)}><Icon name="send" size={20} /></InputGroupButton>}</InputGroupAddon></InputGroup>
-        </form>{(offline || unavailableMessage) && <div className="composer-hint vini-text-desktop-caption-regular-400"><span className="text-warning">{offline ? 'Нет сети. Введённый вопрос сохранён.' : unavailableMessage}</span></div>}</div>
+        <div className="composer-area">
+          {origin && <div className="composer-context">
+            <VButton size="400" variant="text" startIcon={<Icon name="arrowLeft" size={16} />} disabled={!originAvailable} onClick={() => go({ page: originSearch ? 'search' : 'library', scope: origin })}>К исходному списку</VButton>
+          </div>}
+          <div className="assistant-composer" data-answer-pending={pendingTurn ? 'true' : undefined}>
+            <input ref={fileInput} type="file" accept=".txt,text/plain" multiple hidden onChange={event => { void addFiles(event); }} />
+            <PromptComposer
+              ref={composer}
+              label="Вопрос Ассистенту"
+              placeholder="Спросите Ассистента…"
+              submitLabel="Отправить вопрос"
+              value={dialog.draft}
+              onValueChange={setDraft}
+              onSubmit={send}
+              submitDisabled={offline || readingFiles || Boolean(invalid || pendingTurn)}
+              submitOnEnter
+              attachments={Boolean(dialog.draftAttachments?.length) && (
+                <AttachmentGroup className="composer-attachments" aria-label="Вложения к вопросу">
+                  {dialog.draftAttachments?.map(file => (
+                    <Attachment key={file.id} size="xs">
+                      <AttachmentMedia variant="icon"><Icon name="file" size={18} /></AttachmentMedia>
+                      <AttachmentContent><AttachmentTitle title={file.name}>{file.name}</AttachmentTitle></AttachmentContent>
+                      <AttachmentActions>
+                        <AttachmentAction type="button" size="400" variant="text" aria-label={`Убрать вложение: ${file.name}`} startIcon={<Icon name="close" size={16} />} onClick={() => {
+                          dispatch({ type: 'remove-assistant-attachment', id: dialog.id, attachmentId: file.id });
+                          composer.current?.focus();
+                        }} />
+                      </AttachmentActions>
+                    </Attachment>
+                  ))}
+                </AttachmentGroup>
+              )}
+              leadingActions={<VButton type="button" size="400" variant="secondary" aria-label="Прикрепить текстовый файл"
+                title="До трёх файлов TXT по 16 КБ" startIcon={<Icon name="plus" size={18} />}
+                disabled={readingFiles || (dialog.draftAttachments?.length ?? 0) >= maxAttachments}
+                onClick={() => fileInput.current?.click()} />}
+              parameters={<>
+                <VButton type="button" size="400" variant="text" startIcon={<Icon name="filters" size={16} />}
+                  aria-label={`Источники ответа: ${scopeLabel(state, dialog.scope)}`} title={scopeMaterials(state, dialog.scope)}
+                  onClick={() => setSources(true)}>
+                  <PromptComposerParameterLabel>{embedded ? 'Эта запись' : scopeLabel(state, dialog.scope)}</PromptComposerParameterLabel>
+                </VButton>
+                <Menu align="start" label="Навык Ассистента" trigger={
+                  <VButton type="button" size="400" variant="text" startIcon={<Icon name="improve" size={16} />} aria-label={`Навык: ${skillLabel}`}>
+                    <PromptComposerParameterLabel>{skillLabel}</PromptComposerParameterLabel>
+                  </VButton>
+                }>
+                  <MenuItem checked={!dialog.skill} onSelect={() => setSkill()}>Без навыка</MenuItem>
+                  {assistantSkills.map(skill => (
+                    <MenuItem key={skill.id} checked={dialog.skill === skill.id} onSelect={() => setSkill(skill.id)}>{skill.label}</MenuItem>
+                  ))}
+                </Menu>
+                <VButton type="button" size="400" variant="text" startIcon={<Icon name="sparkle" size={16} />}
+                  aria-label="Модель: Модель Тезиса" onClick={() => setComposerDialog('model')}>
+                  <PromptComposerParameterLabel>Модель Тезиса</PromptComposerParameterLabel>
+                </VButton>
+              </>}
+              trailingActions={<>
+                <VButton type="button" size="400" variant="text" aria-label="Голосовой ввод"
+                  startIcon={<Icon name="microphone" size={18} />} onClick={() => setComposerDialog('voice')} />
+                {pendingTurn && <VButton type="button" color="main" aria-label="Остановить ответ"
+                  startIcon="stop" onClick={() => {
+                    stop(pendingTurn);
+                    composer.current?.focus({ preventScroll: true });
+                  }} />}
+              </>}
+            />
+          </div>
+          {(offline || unavailableMessage) && <div className="composer-hint vini-text-desktop-caption-regular-400"><span className="text-warning">{offline ? 'Нет сети. Введённый вопрос сохранён.' : unavailableMessage}</span></div>}</div>
       </>}
     </section>
-    {!embedded && dialog && <SourcePicker dialog={dialog} open={sources} onClose={() => setSources(false)} />}
+    {dialog && <SourcePicker dialog={dialog} open={sources} onClose={() => setSources(false)} />}
+    <Modal open={composerDialog === 'model'} onClose={() => setComposerDialog(null)} title="Модель Тезиса"
+      description="В прототипе доступна одна модель. Ответы собираются из материалов выбранных записей.">
+      <div className="modal-actions"><Button onClick={() => setComposerDialog(null)}>Готово</Button></div>
+    </Modal>
+    <Modal open={composerDialog === 'voice'} onClose={() => setComposerDialog(null)} title="Голосовой ввод"
+      description="Попробуйте на примере распознанной фразы. Микрофон в этом режиме не используется.">
+      <p>Какие следующие шаги обсудили?</p>
+      <div className="modal-actions">
+        <Button variant="ghost" onClick={() => setComposerDialog(null)}>Отмена</Button>
+        <Button variant="primary" onClick={() => {
+          const draft = dialog?.draft ?? '';
+          setDraft(`${draft}${draft ? '\n' : ''}Какие следующие шаги обсудили?`.slice(0, draftLimit));
+          setComposerDialog(null);
+          requestAnimationFrame(() => composer.current?.focus());
+        }}>Вставить пример</Button>
+      </div>
+    </Modal>
     <Modal open={copyText !== null} onClose={() => setCopyText(null)} title="Скопируйте ответ" description="Буфер обмена недоступен. Выделите текст и скопируйте его вручную."><Textarea aria-label="Ответ для копирования" readOnly rows={10} value={copyText ?? ''} onFocus={e => e.target.select()} /><div className="modal-actions"><Button onClick={() => setCopyText(null)}>Готово</Button></div></Modal>
   </div>;
 }

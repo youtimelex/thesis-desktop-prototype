@@ -23,9 +23,11 @@
 .assistant-index-icon {align-self:flex-start;display:flex;align-items:center;justify-content:center;flex:0 0 25px;height:24px;color:var(--main-foreground-ghost);}
 .assistant-index-actions {position:absolute;right:8px;top:50%;transform:translateY(-50%);}
 .composer-context {max-width:735px;margin:0 auto 8px;}
-.composer-fixed-source {font-size:12px;line-height:20px;color:var(--main-foreground-secondary);}
-.composer-context .composer-source-row {min-height:28px;}
-.composer-context-label,.composer-materials {color:var(--main-foreground-secondary);}
+/* PromptComposer alpha.15 always renders submit. The app supplies stop in trailingActions. */
+.assistant-composer[data-answer-pending="true"] > form button[type="submit"]:disabled {
+  display: none;
+}
+.composer-attachments {max-block-size:var(--vini-base-sizing-3000, 120px);overflow:auto;}
 .assistant-layout .composer-hint {font-size:var(--vini-typography-font-size-400);line-height:var(--vini-typography-font-line-height-400);color:var(--main-foreground-secondary);margin-top:8px;flex-wrap:wrap;}
 
 /* The window names the section; the content header owns the current dialog. */

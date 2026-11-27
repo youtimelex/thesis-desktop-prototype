@@ -43,12 +43,18 @@ export type Scope = { mode: 'auto' | 'explicit'; areaId: string; folderId?: stri
 // Older locally saved answers may not specify a material. Never infer one from
 // the recording's current state or fabricate an utterance/timestamp.
 export type Snapshot = { recordId: string; title: string; text: string; revision: number; material?: 'summary' | 'transcript'; notice?: string };
+export type AssistantSkill = 'summary' | 'decisions' | 'next-steps';
+export type AssistantAttachment = { id: string; name: string; text: string };
 export type Turn = {
+  skill?: AssistantSkill;
+  attachments?: AssistantAttachment[];
   id: string; question: string; status: 'pending' | 'ready' | 'error' | 'stopped'; snapshots: Snapshot[];
   usedRecordIds: string[]; answer: string; dueAt: number; failOnce?: boolean; error?: string;
 };
 export type AssistantDialog = {
   id: string; title: string; customTitle?: boolean; draft: string; server: string; owner: string;
+  skill?: AssistantSkill;
+  draftAttachments?: AssistantAttachment[];
   scope: Scope; turns: Turn[]; createdAt: number; updatedAt: number;
   // Only the dedicated record-tab conversation carries this link; older and
   // globally created one-source conversations are left untouched.

@@ -136,13 +136,12 @@ test('recording from a space and folder shows and preserves each exact destinati
   await expect(page.getByTestId(`record-row-${created.id}`)).toBeVisible();
 });
 
-test('Add menu and persistent record action use the same folder destination', async ({ page }) => {
-  await openFolder(page); await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Записать на диктофон', exact: true }).click();
+test('record action uses the open folder as its destination', async ({ page }) => {
+  await openFolder(page); await page.getByRole('button', { name: 'Записать', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Пространство для записи: Проектный комитет' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Папка для записи: Планирование' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Название записи' }).fill('Черновик из меню'); await saveDraftAndLeave(page);
-  const draft = (await saved(page)).drafts.find(d => d.title === 'Черновик из меню')!;
+  await page.getByRole('textbox', { name: 'Название записи' }).fill('Черновик в папке'); await saveDraftAndLeave(page);
+  const draft = (await saved(page)).drafts.find(d => d.title === 'Черновик в папке')!;
   expect(draft.areaId).toBe('project'); expect(draft.folderId).toBe('project-planning');
   await space(page, 'Проектный комитет').click(); await select(page, 'Папка: Планирование', 'Все папки'); await expect(page.locator('.title-with-count .title-count')).toHaveText('6');
   await expect(page.locator('.table-footer')).toContainText('6 записей · 1 черновик');

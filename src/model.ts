@@ -394,7 +394,7 @@ export function dialogMatchesSearch(state: AppState, dialog: AssistantDialog, qu
   const searchable = [dialogTitle(dialog), scopeLabel(state, dialog.scope), dialog.draft, ...dialog.turns.flatMap(turn => [turn.question, ...(turn.status === 'ready' && turnAccessible(state, turn) ? [turn.answer.replace(/[#*]/g, '')] : [])])];
   return searchable.join(' ').toLocaleLowerCase('ru-RU').includes(query.trim().toLocaleLowerCase('ru-RU'));
 }
-export function visibleDialogs(state: AppState) { return state.dialogs.filter(d => d.server === state.server?.address && d.owner === OWNER && (d.turns.length || d.draft.trim() || d.customTitle)).sort((a, b) => b.updatedAt - a.updatedAt); }
+export function visibleDialogs(state: AppState) { return state.dialogs.filter(d => d.server === state.server?.address && d.owner === OWNER && (d.turns.length || d.draft.trim() || d.draftAttachments?.length || d.customTitle)).sort((a, b) => b.updatedAt - a.updatedAt); }
 export function recordDialogs(state: AppState, recordId: string) {
   const source = state.records.find(r => r.id === recordId);
   if (!source || !canRead(state, source)) return [];
@@ -432,7 +432,9 @@ export type Action =
   | { type: 'dismiss-meeting'; id: string }
   | { type: 'ensure-record-dialog'; recordId: string; dialogId: string; now: number; fresh?: boolean }
   | { type: 'create-dialog'; dialog: AssistantDialog; moveDraftFrom?: string }
-  | { type: 'update-dialog'; id: string; patch: Partial<Pick<AssistantDialog, 'title' | 'customTitle' | 'draft' | 'scope'>>; now: number }
+  | { type: 'update-dialog'; id: string; patch: Partial<Pick<AssistantDialog, 'title' | 'customTitle' | 'draft' | 'scope' | 'skill'>>; now: number }
+  | { type: 'add-assistant-attachments'; id: string; attachments: NonNullable<AssistantDialog['draftAttachments']> }
+  | { type: 'remove-assistant-attachment'; id: string; attachmentId: string }
   | { type: 'delete-dialog'; id: string }
   | { type: 'send'; id: string; turnId: string; now: number; failOnce?: boolean }
   | { type: 'stop-turn'; id: string; turnId: string; now: number }
@@ -533,14 +535,21 @@ export function reducer(state: AppState, action: Action): AppState {
       const dialog: AssistantDialog = { id: action.dialogId, title: 'Новый диалог', draft: '', server: source.server, owner: OWNER, recordContextId: source.id, scope: { mode: 'explicit', areaId: 'all', recordIds: [source.id] }, turns: [], createdAt: action.now, updatedAt: action.now };
       return { ...state, dialogs: [dialog, ...state.dialogs] };
     }
-    case 'create-dialog': return ownDialog(action.dialog) ? { ...state, dialogs: [action.dialog, ...state.dialogs.map(d => d.id === action.moveDraftFrom && ownDialog(d) ? { ...d, draft: '' } : d)] } : state;
+    case 'create-dialog': {
+      if (!ownDialog(action.dialog)) return state;
+      const previous = state.dialogs.find(d => d.id === action.moveDraftFrom && ownDialog(d));
+      const next = previous ? { ...action.dialog, skill: previous.skill, draftAttachments: previous.draftAttachments } : action.dialog;
+      return { ...state, dialogs: [next, ...state.dialogs.map(d => d === previous ? { ...d, draft: '', draftAttachments: undefined } : d)] };
+    }
     case 'update-dialog': return { ...state, dialogs: state.dialogs.map(d => d.id === action.id && ownDialog(d) ? { ...d, ...action.patch, ...((d.turns.length || d.recordContextId) && action.patch.scope ? { scope: d.scope } : {}), updatedAt: action.now } : d) };
+    case 'add-assistant-attachments': return { ...state, dialogs: state.dialogs.map(d => d.id === action.id && ownDialog(d) ? { ...d, draftAttachments: [...(d.draftAttachments ?? []), ...action.attachments].slice(0, 3) } : d) };
+    case 'remove-assistant-attachment': return { ...state, dialogs: state.dialogs.map(d => d.id === action.id && ownDialog(d) ? { ...d, draftAttachments: d.draftAttachments?.filter(file => file.id !== action.attachmentId) } : d) };
     case 'delete-dialog': return { ...state, dialogs: state.dialogs.filter(d => !(d.id === action.id && ownDialog(d))) };
     case 'send': return { ...state, dialogs: state.dialogs.map(d => {
       if (d.id !== action.id || !ownDialog(d) || !d.draft.trim() || d.turns.some(t => t.status === 'pending') || state.settings.network === 'offline' || sourceError(state, d.scope)) return d;
       const question = d.draft.trim();
       const snapshots = scopeRecords(state, d.scope).map(sourceSnapshot).filter((s): s is Snapshot => s !== null);
-      return { ...d, title: d.turns.length || d.customTitle ? d.title : question.slice(0, 90), draft: '', updatedAt: action.now, turns: [...d.turns, { id: action.turnId, question, status: 'pending', snapshots, usedRecordIds: [], answer: '', dueAt: action.now + 3000, failOnce: action.failOnce }] };
+      return { ...d, title: d.turns.length || d.customTitle ? d.title : question.slice(0, 90), draft: '', draftAttachments: undefined, updatedAt: action.now, turns: [...d.turns, { id: action.turnId, question, skill: d.skill, attachments: d.draftAttachments, status: 'pending', snapshots, usedRecordIds: [], answer: '', dueAt: action.now + 3000, failOnce: action.failOnce }] };
     }) };
     case 'stop-turn': {
       const dialog = state.dialogs.find(d => d.id === action.id && ownDialog(d));
@@ -578,7 +587,13 @@ export function reducer(state: AppState, action: Action): AppState {
           changed = true;
           if (state.settings.network === 'offline' || t.failOnce) return { ...t, status: 'error' as const, failOnce: false, error: 'Не удалось получить ответ. Вопрос и выбранные источники сохранены.' };
           if (!t.snapshots.every(s => state.records.some(r => r.id === s.recordId && canRead(state, r)))) return { ...t, status: 'error' as const, error: 'Один из источников больше недоступен. Измените выбор записей.' };
-          return { ...t, status: 'ready' as const, ...answerFromSnapshots(t.question, t.snapshots) };
+          const skillPrompt = t.skill === 'summary' ? 'Кратко: итоги' : t.skill === 'decisions' ? 'Решения и договорённости' : t.skill === 'next-steps' ? 'Следующие шаги' : '';
+          const result = answerFromSnapshots(skillPrompt ? `${t.question} ${skillPrompt}` : t.question, t.snapshots);
+          const attachments = t.attachments ?? [];
+          const excerpts = attachments.map(file => file.text.trim().slice(0, 240).split('\n').map(line => '> ' + line).join('\n'));
+          return { ...t, status: 'ready' as const, ...result,
+            answer: excerpts.length ? `${result.answer}\n\nФрагменты приложенных текстов:\n\n${excerpts.join('\n\n')}` : result.answer,
+          };
         });
         return turns.some((t, i) => t !== d.turns[i]) ? { ...d, turns } : d;
       });

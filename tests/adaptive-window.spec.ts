@@ -28,6 +28,21 @@ test('record assistant suggestions adapt to the available content width', async 
   await expect.poll(() => list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await list.getByRole('button', { name: 'Следующие шаги' }).click();
   await expect(page.getByRole('textbox', { name: 'Вопрос Ассистенту' })).toHaveValue('Какие следующие шаги обсудили?');
+  const composer = page.locator('.assistant-layout--record .assistant-composer');
+  await expect.poll(() => composer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await composer.getByRole('button', { name: /^Источники ответа:/ }).click();
+  const picker = page.getByRole('dialog', { name: 'Источники ответа' });
+  await expect(picker.getByRole('list', { name: 'Выбранные источники' }).getByRole('listitem')).toHaveCount(1);
+  await expect(picker.getByRole('checkbox')).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Готово' }).click();
+  const question = composer.getByRole('textbox', { name: 'Вопрос Ассистенту' });
+  const submit = composer.getByRole('button', { name: 'Отправить вопрос' });
+  await submit.click();
+  await expect(submit).toHaveCount(0);
+  await expect(composer.getByRole('button', { name: 'Остановить ответ' })).toBeVisible();
+  await question.fill('Следующий вопрос по записи');
+  await expect(submit).toBeEnabled();
+  await expect(question).toHaveValue('Следующий вопрос по записи');
 });
 
 for (const theme of ['dark', 'light'] as const) {

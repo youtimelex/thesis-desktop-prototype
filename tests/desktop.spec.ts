@@ -150,7 +150,7 @@ test('desktop geometry and navigation accessibility at 1024 and 1920', async ({ 
 
 test('finishing a contextual recording returns to its original filtered space, not a dead draft', async ({ page }) => {
   await space(page, 'Проектный комитет').click(); await select(page, 'Источник: Все источники', 'Файлы');
-  await page.getByRole('button', { name: 'Добавить', exact: true }).click(); await page.getByRole('menuitem', { name: 'Записать на диктофон', exact: true }).click();
+  await page.getByRole('button', { name: 'Записать', exact: true }).click();
   await page.getByRole('textbox', { name: 'Название записи', exact: true }).fill('Контекстная запись'); await page.getByTestId('finish-recording').click(); await expect(page.getByTestId('record-page')).toBeVisible();
   await expect(page.locator('.records-pane').getByRole('heading', { name: 'Проектный комитет', exact: true })).toBeVisible(); await expectListFilter(page, 'Источник: Файлы');
 });

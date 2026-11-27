@@ -7,9 +7,6 @@
 /* VINi Message owns message geometry; identities, content and lifecycle stay product-owned. */
 .assistant-question-text { white-space:pre-wrap; }
 /* The native inline addon shares one row instead of allocating a second action row. */
-.assistant-composer .vini-composer-input { flex-wrap:nowrap; }
-.assistant-composer .vini-composer-input textarea[data-slot="input-group-control"] { min-height:36px; max-height:150px; resize:none; line-height:20px; }
-.assistant-composer .vini-composer-input [data-align="inline-end"] { padding-block:4px; }
 /* Real VINi Message/Bubble composition; product owns source links and lifecycle. */
 .record-toolbar-actions{display:flex;align-items:center;gap:8px;min-width:0;margin-inline-start:auto;}
 #record-dialog-toolbar-slot{min-width:0;}

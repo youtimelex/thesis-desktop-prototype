@@ -1,6 +1,6 @@
 import { PanelHeader } from './PageHeader.tsx';
-import { useState } from 'react';
-import { Empty as VEmpty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Item, ItemContent, ItemDescription, ItemTitle, Switch } from '@vini-ds/ui';
+import { Fragment, useRef, useState } from 'react';
+import { Button as VButton, ButtonGroup, Empty as VEmpty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Item, ItemActions, ItemContent, ItemDescription, ItemSeparator, ItemTitle, Switch } from '@vini-ds/ui';
 import { useStore } from './store.tsx';
 import { useNav } from './navigation.tsx';
 import { areaName, dateLabel, formatDuration, visibleRecords, statusPresentation, SOURCE_NAMES, meetingLabel } from './model.ts';
@@ -8,20 +8,110 @@ import { AddMenu, RecordSource } from './Library.tsx';
 import { MeetingDialog } from './creation.tsx';
 import { Button, Icon, Empty } from './ui.tsx';
 import './home-experiment.css';
+
+const demoServiceNames: Partial<Record<string, string>> = {
+  'vks.sever.example': 'VINTEO',
+  'zoom.example': 'Zoom',
+  'telemost.example': 'Яндекс Телемост',
+};
+const demoSchedule = [
+  { dayOffset: 0, meetings: [] },
+  { dayOffset: 1, meetings: [
+    { time: '10:00', title: 'Проектный комитет', url: 'https://vks.sever.example/project-committee' },
+    { time: '15:00', title: 'Обсуждение итогов', url: 'https://telemost.example/project-review' },
+  ] },
+  { dayOffset: 2, meetings: [{ time: '14:30', title: 'Подготовка пилота', url: 'https://zoom.example/pilot-prep' }] },
+  { dayOffset: 3, meetings: [{ time: '11:00', title: 'Синхронизация команды', url: 'https://telemost.example/team-sync' }] },
+  { dayOffset: 4, meetings: [{ time: '15:00', title: 'Обсуждение интерфейса', url: 'https://zoom.example/interface-review' }] },
+  { dayOffset: 5, meetings: [{ time: '12:00', title: 'Подготовка к релизу', url: 'https://vks.sever.example/release-prep' }] },
+];
+type MeetingSetup = { title: string; url?: string };
+const schedulePageSize = 3;
+const schedulePageCount = Math.ceil(demoSchedule.length / schedulePageSize);
+const meetingInitialArea = 'personal';
+const scheduleDateFormat = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC',
+});
+
 export default function MeetingHome(){
  const {state}=useStore();const {go,openRecord,startRecording}=useNav();
- const [examples,setExamples]=useState(true);const [meeting,setMeeting]=useState<string | null>(null);
+ const [examples,setExamples]=useState(true);const [meeting,setMeeting]=useState<MeetingSetup | null>(null);
+ const [schedulePage, setSchedulePage] = useState(0);
+ const meetingTrigger = useRef<HTMLElement | null>(null);
+ const openMeeting = (details: MeetingSetup, trigger: HTMLElement) => {
+  meetingTrigger.current = trigger;
+  setMeeting(details);
+ };
  const records=visibleRecords(state).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
  const drafts=state.drafts.filter(d=>d.server===state.server?.address);
  const attention=records.filter(r=>['processing-error','upload-error'].includes(r.status));
  const live=state.meetings.filter(m=>m.server===state.server?.address&&!['completed','cancelled'].includes(m.stage));
- const upcoming=examples?[{time:'10:00',title:'Проектный комитет',people:'Алексей Петров, Мария Соколова, Дмитрий Волков'},{time:'14:30',title:'Подготовка пилота',people:'Команда пилота'}]:[];
+ const today = new Date();
+ const scheduleDays = demoSchedule.slice(schedulePage * schedulePageSize, (schedulePage + 1) * schedulePageSize);
+ const meetingAreaName = areaName(meetingInitialArea, state);
+ const meetingAgentName = state.settings.agentName.trim();
 
  return <div className="page-scroll home-experiment"><div className="home-workspace"><h1 className="sr-only">Главная</h1>
  <PanelHeader><header className="heading-actions home-page-actions" aria-label="Действия на главной"><Button variant="record" icon="microphone" onClick={()=>startRecording('personal')}>Записать</Button><AddMenu/></header></PanelHeader>
- <section className="home-upcoming" aria-labelledby="upcoming-heading"><div className="home-section-heading"><div><h2 id="upcoming-heading">Ближайшие совещания</h2><p>{examples?'Пример расписания · 27 августа. Календарь не подключён.':'Календарь не подключён.'}</p></div><label className="home-demo-toggle"><Switch checked={examples} onCheckedChange={setExamples} aria-label="Показать примеры совещаний"/>Демо</label></div>
- {upcoming.length?<div className="home-event-rows">{upcoming.map(e=><Item variant="outline" className="home-event-row" key={e.time}><time>{e.time}</time><ItemContent className="home-event-copy"><ItemTitle>{e.title}</ItemTitle><ItemDescription>{e.people}</ItemDescription><ItemDescription>Пример события · Запись не настроена</ItemDescription></ItemContent><Button onClick={()=>setMeeting(e.title)}>Настроить</Button></Item>)}</div>:<div className="home-upcoming-empty"><VEmpty><EmptyHeader><EmptyTitle><h3 className="home-empty-heading">Календарь не подключён</h3></EmptyTitle><EmptyDescription>Примеры совещаний скрыты. Можно добавить встречу по ссылке.</EmptyDescription></EmptyHeader><EmptyContent><Button small onClick={()=>setMeeting('')}>Добавить по ссылке</Button></EmptyContent></VEmpty></div>}
- <p className="home-prototype-note">Настройка по ссылке — локальная демонстрация: агент не подключается и запись по расписанию не запускается.</p></section>
+ <section className="home-upcoming" aria-labelledby="upcoming-heading">
+  <div className="home-section-heading">
+   <div>
+    <h2 id="upcoming-heading">Ближайшие совещания</h2>
+    {examples && <p>Пример расписания. Календарь не подключён.</p>}
+   </div>
+   <div className="home-schedule-controls">
+    <label className="home-demo-toggle"><Switch checked={examples} onCheckedChange={checked => { setExamples(checked); setSchedulePage(0); }} aria-label="Показать примеры совещаний"/>Демо</label>
+    {examples && <ButtonGroup aria-label="Перелистывание расписания">
+     <VButton size="400" variant="text" startIcon="chevron_left" aria-label="Предыдущие даты" aria-controls="home-schedule" disabled={schedulePage === 0} onClick={() => setSchedulePage(schedulePage - 1)}/>
+     <VButton size="400" variant="text" startIcon="chevron_right" aria-label="Следующие даты" aria-controls="home-schedule" disabled={schedulePage === schedulePageCount - 1} onClick={() => setSchedulePage(schedulePage + 1)}/>
+    </ButtonGroup>}
+   </div>
+  </div>
+  <div className="home-schedule-surface">
+   {examples ? <>
+    <span className="sr-only" role="status">Страница расписания {schedulePage + 1} из {schedulePageCount}</span>
+    <div id="home-schedule" className="home-schedule-layout" role="list" aria-label="Демонстрационное расписание">
+     {scheduleDays.map(({ dayOffset, meetings }, dateIndex) => {
+      const date = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + dayOffset));
+      const dateTime = date.toISOString().slice(0, 10);
+      const { day, month, weekday } = Object.fromEntries(scheduleDateFormat.formatToParts(date).map(part => [part.type, part.value]));
+
+      return <Fragment key={dayOffset}>
+       {dateIndex > 0 && <ItemSeparator className="home-schedule-separator" aria-hidden="true"/>}
+       <div className="home-schedule-day" role="listitem">
+        <time className="home-schedule-date" dateTime={dateTime} aria-current={dayOffset === 0 ? 'date' : undefined}>
+         <span className="home-schedule-day-number vini-text-desktop-headline-medium-1200">{day}</span>{' '}
+         <span className="home-schedule-date-copy vini-text-desktop-body-medium-500">
+          <span>{month}</span>{' '}
+          <span className="home-schedule-weekday vini-text-desktop-caption-regular-400">{weekday}</span>
+         </span>
+        </time>
+        <div className="home-schedule-events">
+         {meetings.length ? meetings.map((event, eventIndex) => {
+          const details = [demoServiceNames[new URL(event.url).hostname], meetingAgentName, meetingAreaName].filter(Boolean).join(' · ');
+          return <Fragment key={event.url}>
+           {eventIndex > 0 && <ItemSeparator aria-hidden="true"/>}
+           <Item size="xs" className="home-event-row">
+            <ItemContent className="home-event-content">
+             <ItemTitle className="home-event-text">{event.title}</ItemTitle>
+             <ItemDescription className="home-event-text">
+              <time dateTime={`${dateTime}T${event.time}`}>{event.time}</time> · {details}
+             </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+             <Button aria-label={`Настроить встречу «${event.title}»`} aria-haspopup="dialog" onClick={click => openMeeting(event, click.currentTarget)}>Настроить</Button>
+            </ItemActions>
+           </Item>
+          </Fragment>;
+         }) : <Item size="xs"><ItemContent className="home-schedule-empty-content"><ItemDescription>Встреч нет</ItemDescription></ItemContent></Item>}
+        </div>
+       </div>
+      </Fragment>;
+     })}
+    </div>
+   </> : <VEmpty><EmptyHeader><EmptyTitle><h3 className="home-empty-heading">Календарь не подключён</h3></EmptyTitle><EmptyDescription>Примеры совещаний скрыты. Можно добавить встречу по ссылке.</EmptyDescription></EmptyHeader><EmptyContent><VButton size="400" variant="outline" aria-haspopup="dialog" onClick={click => openMeeting({ title: '' }, click.currentTarget)}>Добавить по ссылке</VButton></EmptyContent></VEmpty>}
+  </div>
+ </section>
  {(drafts.length+attention.length+live.length)>0&&<section aria-labelledby="continue-heading"><div className="home-section-heading"><h2 id="continue-heading">Продолжить работу</h2></div><div className="home-attention">
  {drafts.map(d=><Item key={d.id} render={<button type="button"/>} variant="outline" className="home-task" aria-label={`Продолжить запись: ${d.title}`} onClick={()=>go({page:'recorder',id:d.id})}><span className="row-source"><Icon name="waveform" size={19}/></span><ItemContent><ItemTitle>{d.title}</ItemTitle><ItemDescription>Незавершённая запись · {areaName(d.areaId,state)}</ItemDescription></ItemContent><span className="home-task-facts"><span>{formatDuration(d.seconds)}</span><small className="vini-text-desktop-caption-regular-400">{dateLabel(d.createdAt,false)}</small></span></Item>)}
  {live.map(m=><Item key={m.id} render={<button type="button"/>} variant="outline" className={`home-task${m.stage==='error'?' home-task-error':''}`} onClick={()=>go({page:'meeting',id:m.id,section:'summary'})}><span className={`row-source row-source--${m.stage==='error'?'danger':'accent'}`}><Icon name="conference" size={19}/></span><ItemContent><ItemTitle>{m.title}</ItemTitle><ItemDescription>{meetingLabel(m)}</ItemDescription></ItemContent><span className="home-task-facts">{areaName(m.areaId,state)}<small className="vini-text-desktop-caption-regular-400">{dateLabel(new Date(m.startedAt).toISOString(),false)}</small></span></Item>)}
@@ -29,6 +119,6 @@ export default function MeetingHome(){
  </div></section>}
  <section aria-labelledby="recent-heading"><div className="home-section-heading"><div><h2 id="recent-heading">Недавно созданные</h2></div><Button small variant="ghost" onClick={()=>go({page:'library',scope:{kind:'all'}})}>Все записи</Button></div><div className="home-recent-list">{records.slice(0,6).map(r=>{const status=statusPresentation(r,state.settings);const showStatus=r.status!=='ready'||Boolean(r.operation)||Boolean(r.noSpeech);const statusText=`${status.label}${status.percent!==undefined?` · ${status.percent}%`:''}`;return <Item key={r.id} render={<button type="button"/>} className="home-recent" data-testid={`meeting-card-${r.id}`} onClick={()=>openRecord(r.id,{kind:'all'},false,{title:'Недавно созданные',recordIds:records.slice(0,6).map(record=>record.id)})}><RecordSource record={r} size={24}/><ItemContent><ItemTitle>{r.title}</ItemTitle>{showStatus&&<ItemDescription className="home-recent-preview">{statusText}</ItemDescription>}{r.transcript[0]?.text?<ItemDescription className="home-recent-preview">{`Из транскрипции: «${r.transcript[0].text.split(/(?<=[.!?])\s/)[0]}»`}</ItemDescription>:!showStatus&&<ItemDescription className="home-recent-preview">{statusText}</ItemDescription>}<ItemDescription><small className="vini-text-desktop-caption-regular-400">{dateLabel(r.createdAt,false)} · {areaName(r.areaId,state)} · {SOURCE_NAMES[r.source]} · {formatDuration(r.duration)}</small></ItemDescription></ItemContent><Icon name="right"/></Item>;})}</div>{!records.length&&<Empty icon="file" title="Пока нет записей" description="Запишите разговор или добавьте файл. Здесь появятся его материалы."/>}</section>
 
- {meeting!==null&&<MeetingDialog open onClose={()=>setMeeting(null)} initialArea="personal" initialTitle={meeting}/>}
+ <MeetingDialog open={meeting!==null} onClose={()=>setMeeting(null)} initialArea={meetingInitialArea} initialTitle={meeting?.title} initialUrl={meeting?.url} finalFocus={meetingTrigger}/>
  </div></div>;
 }
