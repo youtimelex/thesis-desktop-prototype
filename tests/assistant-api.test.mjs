@@ -16,11 +16,11 @@ const question = {
   history: [],
 };
 
-async function call(handler, action, body, contentType, requestOrigin = origin) {
+async function call(handler, action, body, contentType, requestOrigin = origin, method = 'POST', authorization) {
   const req = Object.assign(Readable.from([Buffer.from(body)]), {
     url: `/api/thesis-assistant/${action}`,
-    method: 'POST',
-    headers: { host: '127.0.0.1:4192', origin: requestOrigin, 'content-type': contentType },
+    method,
+    headers: { host: '127.0.0.1:4192', origin: requestOrigin, 'content-type': contentType, authorization },
     socket: { remoteAddress: '127.0.0.1' },
   });
   const res = Object.assign(new EventEmitter(), {
@@ -29,11 +29,46 @@ async function call(handler, action, body, contentType, requestOrigin = origin) 
     writeHead(status) { this.status = status; this.headersSent = true; },
     flushHeaders() {},
     write(value) { this.output += value; },
-    end(value) { this.output += value; },
+    end(value = '') { this.output += value; },
   });
   await handler(req, res, () => assert.fail('Route fell through'));
   return res;
 }
+
+test('published API allows Layero preflight and requires a separate access code for both actions', async () => {
+  const published = 'https://thesis-desktop-demo.layero.app';
+  const accessCode = 'assistant-api-test-code-123456';
+  const authorization = `Bearer ${accessCode}`;
+  const calls = [];
+  const handler = assistantApi({ live: true, remote: true, apiKey: 'fixture', accessCode, send: async url => {
+    calls.push(url.split('/').at(-1));
+    if (url.endsWith('transcriptions')) return Response.json({ text: 'Две недели.' });
+    return new Response('data: {"type":"response.output_text.delta","delta":"Две недели."}\n\ndata: {"type":"response.completed"}\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  } });
+  const locked = await call(handler, 'status', '', '', published, 'GET');
+  assert.deepEqual(JSON.parse(locked.output), { live: false, accessRequired: true });
+  const unlocked = await call(handler, 'status', '', '', published, 'GET', authorization);
+  assert.deepEqual(JSON.parse(unlocked.output), { live: true, accessRequired: true });
+  const preflight = await call(handler, 'answer', '', '', published, 'OPTIONS');
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), published);
+  assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Authorization/);
+  const elsewhere = await call(handler, 'answer', '', 'application/json', origin, 'POST', authorization);
+  assert.equal(elsewhere.status, 403);
+  assert.equal(elsewhere.headers.has('Access-Control-Allow-Origin'), false);
+  for (const [action, body, contentType] of [
+    ['answer', JSON.stringify(question), 'application/json'],
+    ['transcribe', 'test audio', 'audio/webm'],
+  ]) {
+    const denied = await call(handler, action, body, contentType, published, 'POST', 'Bearer invalid');
+    assert.equal(denied.status, 401);
+    const accepted = await call(handler, action, body, contentType, published, 'POST', authorization);
+    assert.equal(accepted.status, 200);
+  }
+  assert.deepEqual(calls, ['responses', 'transcriptions']);
+});
 
 test('single-record API uses Sol medium and streams only public answer events', async () => {
   const handler = assistantApi({ live: true, apiKey: 'fixture', send: async (url, options) => {

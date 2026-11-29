@@ -1,6 +1,7 @@
 import type { AssistantDialog, Snapshot, Turn } from './types.ts';
+import config from './assistantApiConfig.json' with { type: 'json' };
 
-export const assistantSourceBudget = 100_000;
+export const assistantSourceBudget = config.sourceBudget;
 const automaticSourceLimit = 12;
 const commonWords = new Set(['какие', 'какой', 'какая', 'каких', 'какую', 'когда', 'сколько', 'запись', 'записям', 'записях']);
 

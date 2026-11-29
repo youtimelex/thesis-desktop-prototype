@@ -4,6 +4,56 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: true, configured: true } }));
 });
 
+test('published preview unlocks both Assistants for the current page session', async ({ page, baseURL }) => {
+  const frontend = 'https://thesis-desktop-demo.layero.app';
+  const backend = 'https://thesis-desktop-demo.vercel.app/api/thesis-assistant';
+  const code = 'assistant-api-test-code-123456';
+  const cors = { 'access-control-allow-origin': frontend, 'access-control-allow-headers': 'authorization, content-type' };
+  const sent: { question: string; sources: { recordId: string }[] }[] = [];
+  await page.route(`${frontend}/**`, async route => {
+    const { pathname, search } = new URL(route.request().url());
+    await route.fulfill({ response: await route.fetch({ url: `${baseURL}${pathname}${search}` }) });
+  });
+  await page.route(`${backend}/**`, route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const unlocked = request.headers().authorization === `Bearer ${code}`;
+    if (request.url().endsWith('/status')) return route.fulfill({ headers: cors, json: { live: unlocked, accessRequired: true } });
+    expect(unlocked).toBe(true);
+    sent.push(request.postDataJSON());
+    return route.fulfill({ headers: cors, contentType: 'application/x-ndjson', body: '{"type":"delta","text":"Ответ API."}\n{"type":"done","recordIds":["team-sync"]}\n' });
+  });
+  await page.goto(`${frontend}/?preview=1#/assistant/dialog-draft`);
+  const question = page.getByRole('textbox', { name: 'Вопрос Ассистенту' });
+  await question.fill('Сколько продлится пилот?');
+  const menu = page.getByRole('button', { name: 'Модель: Модель Тезиса' });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Подключить GPT-6.2 Sol' }).click();
+  const form = page.getByRole('dialog', { name: 'Подключить GPT-6.2 Sol' });
+  const password = form.getByLabel('Код доступа');
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill('invalid-access-code-for-test');
+  await password.press('Enter');
+  await expect(form.getByRole('alert')).toHaveText('Код доступа не подошёл.');
+  await password.fill(code);
+  await password.press('Enter');
+  await expect(form).toBeHidden();
+  const model = page.getByRole('button', { name: 'Модель: GPT-6.2 Sol' });
+  await expect(model).toBeVisible();
+  await expect(question).toHaveValue('Сколько продлится пилот?');
+  await question.press('Enter');
+  await expect(page.getByTestId('assistant-answer').last()).toHaveText('Ответ API.');
+  await page.evaluate(() => { location.hash = '/records/team-sync/assistant?area=project'; });
+  await expect(model).toBeVisible();
+  await question.fill('Какие договорённости в записи?');
+  await question.press('Enter');
+  await expect(page.getByTestId('assistant-answer').last()).toHaveText('Ответ API.');
+  expect(sent).toHaveLength(2);
+  expect(sent[1].sources).toEqual([expect.objectContaining({ recordId: 'team-sync' })]);
+  await page.reload();
+  await expect(menu).toBeVisible();
+});
+
 for (const [surface, path, width, theme] of [
   ['global', '/assistant/dialog-draft', 1280, 'dark'],
   ['record', '/records/team-sync/assistant?area=project', 740, 'light'],

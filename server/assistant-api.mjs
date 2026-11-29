@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { assistantSourceBudget } from '../src/assistantContext.ts';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import config from '../src/assistantApiConfig.json' with { type: 'json' };
 import { knownOpenAIErrorCode, openAIFailureCause, readOpenAIErrorCode, writeOpenAIError } from './openai-error-log.mjs';
 
 const origin = 'http://127.0.0.1:4192';
+const { publishedOrigin, sourceBudget } = config;
 const prefix = '/api/thesis-assistant/';
 const sourcesMarker = '[[sources:';
 const instructions = [
@@ -61,10 +62,10 @@ function answerInput(body) {
   catch { throw new ApiError(400, 'Не удалось прочитать вопрос.'); }
   const { sources, question, skill, attachments, history } = data ?? {};
   if (!Array.isArray(sources) || !sources.length
-    || !sources.every(source => hasText(source?.recordId, 512) && hasText(source?.text, assistantSourceBudget)
+    || !sources.every(source => hasText(source?.recordId, 512) && hasText(source?.text, sourceBudget)
       && hasText(source?.title, 512) && ['summary', 'transcript'].includes(source?.material))
     || new Set(sources.map(source => source.recordId)).size !== sources.length
-    || sources.reduce((count, source) => count + source.text.length, 0) > assistantSourceBudget
+    || sources.reduce((count, source) => count + source.text.length, 0) > sourceBudget
     || typeof question !== 'string' || question.length > 2000
     || (skill !== undefined && !Object.hasOwn(skills, skill))
     || !Array.isArray(attachments) || attachments.length > 3
@@ -108,8 +109,12 @@ async function* responseEvents(body) {
   }
 }
 
-export function assistantApi({ live, apiKey, send = fetch, reportError = writeOpenAIError }) {
+const hashCode = value => createHash('sha256').update(value).digest();
+
+export function assistantApi({ live, apiKey, remote = false, accessCode, send = fetch, reportError = writeOpenAIError }) {
   const active = new Set();
+  const accessHash = remote && typeof accessCode === 'string' && /^[!-~]{24,256}$/.test(accessCode)
+    ? hashCode(`Bearer ${accessCode}`) : null;
 
   async function provider(path, body, signal, diagnostic) {
     diagnostic.stage = 'openai_request';
@@ -135,13 +140,31 @@ export function assistantApi({ live, apiKey, send = fetch, reportError = writeOp
   return async (req, res, next) => {
     const path = req.url?.split('?')[0] ?? '';
     if (!path.startsWith(prefix)) return next();
-    if (req.headers.host !== '127.0.0.1:4192' || req.socket.remoteAddress !== '127.0.0.1'
-        || req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'API доступен локальному прототипу.' });
-    if (path === prefix + 'status' && req.method === 'GET') return json(res, 200, { live, configured: live && Boolean(apiKey) });
     const action = path.slice(prefix.length);
+    const requestOrigin = req.headers.origin;
+    if (remote) {
+      res.setHeader('Vary', 'Origin');
+      if (requestOrigin !== publishedOrigin) return json(res, 403, { error: 'Запрос должен идти из опубликованного прототипа.' });
+      res.setHeader('Access-Control-Allow-Origin', publishedOrigin);
+      if (req.method === 'OPTIONS' && ['status', 'answer', 'transcribe'].includes(action)) {
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.writeHead(204);
+        return res.end();
+      }
+    } else if (req.headers.host !== '127.0.0.1:4192' || req.socket.remoteAddress !== '127.0.0.1'
+        || req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'API доступен локальному прототипу.' });
+    const authorization = req.headers.authorization;
+    const authorized = accessHash && typeof authorization === 'string' && authorization.length <= 263
+      && timingSafeEqual(hashCode(authorization), accessHash);
+    const configured = live && Boolean(apiKey) && (!remote || Boolean(accessHash));
+    if (action === 'status' && req.method === 'GET') {
+      return json(res, 200, remote ? { live: configured && Boolean(authorized), accessRequired: configured } : { live, configured });
+    }
     if (!['answer', 'transcribe'].includes(action) || req.method !== 'POST') return json(res, 404, { error: 'Действие не найдено.' });
-    if (req.headers.origin !== origin) return json(res, 403, { error: 'Запрос должен идти из локального прототипа.' });
-    if (!live || !apiKey) return json(res, 503, { error: 'API Ассистента не настроен. Проверьте ключ на сервере.' });
+    if (!remote && requestOrigin !== origin) return json(res, 403, { error: 'Запрос должен идти из локального прототипа.' });
+    if (!configured) return json(res, 503, { error: 'API Ассистента не настроен. Проверьте ключ на сервере.' });
+    if (remote && !authorized) return json(res, 401, { error: 'Для подключения модели нужен действующий код доступа.' });
     if (active.has(action)) return json(res, 429, { error: 'Дождитесь завершения предыдущего запроса.' });
 
     const diagnostic = { requestId: randomUUID(), operation: action };

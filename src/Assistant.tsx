@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Item, ItemMedia, ItemContent, ItemTitle, ItemDescription, Checkbox, Empty as VEmpty, EmptyHeader, EmptyDescription, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, InputGroupInput, Message, MessageGroup, MessageContent, MessageFooter, MessageHeader, Bubble, BubbleContent, Button as VButton, Alert, AlertTitle, AlertDescription, AlertAction, Marker, MarkerContent, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup, DropdownMenuLabel, Heading, Text, Collapsible, CollapsibleTrigger, CollapsibleContent } from '@vini-ds/ui';
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, InputGroup, PromptComposer, PromptComposerParameterLabel, InputGroupAddon, InputGroupButton, Input, Textarea, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, type PromptComposerProps } from '@vini-ds/ui';
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem, ScrollArea } from '@vini-ds/ui';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { assistantSkills, useAssistantDraftTools } from './AssistantDraftTools.tsx';
 import './record-history.css';
 import './assistant-list.css';
@@ -215,8 +215,51 @@ export function RecordAssistant({ recordId }: { recordId: string }) {
   return <div className="record-assistant-workspace">{toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}<Assistant key={dialog.id} id={dialog.id} embeddedRecordId={recordId} /></div>;
 }
 
+function AssistantAccess({ onClose, finalFocus }: { onClose: () => void; finalFocus: RefObject<HTMLButtonElement> }) {
+  const { assistantApi } = useStore();
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const request = useRef<AbortController>();
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function connect() {
+    if (request.current || !code.trim()) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setChecking(true);
+    setError('');
+    try {
+      await assistantApi.grantAccess(code.trim(), controller.signal);
+      if (!controller.signal.aborted) onClose();
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof TypeError ? 'Сервис Ассистента недоступен. Попробуйте ещё раз.'
+        : cause instanceof Error ? cause.message : 'Не удалось проверить код.');
+    } finally {
+      request.current = undefined;
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }
+
+  return <Modal open onClose={onClose} finalFocus={finalFocus} title="Подключить GPT-6.2 Sol"
+    description="При использовании модели OpenAI получает вопрос, выбранные материалы и звук диктовки. Код действует до перезагрузки страницы.">
+    <form onSubmit={event => { event.preventDefault(); void connect(); }}>
+      <Field label="Код доступа" error={error}>
+        <Input data-vini-input="true" type="password" size="500" autoComplete="off" autoFocus maxLength={256} value={code} readOnly={checking}
+          showPasswordLabel="Показать код" hidePasswordLabel="Скрыть код"
+          onChange={event => { setCode(event.target.value); setError(''); }} />
+      </Field>
+      <div className="modal-actions">
+        <Button variant="ghost" onClick={onClose}>Отмена</Button>
+        <VButton type="submit" variant="secondary" size="500" disabled={checking || !code.trim()}>{checking ? 'Проверяем…' : 'Подключить'}</VButton>
+      </div>
+    </form>
+  </Modal>;
+}
+
 export default function Assistant({ id, embeddedRecordId }: { id?: string; embeddedRecordId?: string }) {
-  const { state, dispatch, notify, assistantApiEnabled } = useStore(); const { route, go, back, returnTarget, openDialog, dialogView, saveDialogView, startDialog } = useNav();
+  const { state, dispatch, notify, assistantApi } = useStore(); const { route, go, back, returnTarget, openDialog, dialogView, saveDialogView, startDialog } = useNav();
+  const assistantApiEnabled = Boolean(assistantApi.connection);
   const embedded = Boolean(embeddedRecordId);
   const [query, setQuery] = useState('');
   const dialogSearchRef = useRef<HTMLInputElement>(null);
@@ -235,12 +278,14 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   const sourceMismatch = Boolean(origin && dialog && (dialog.scope.areaId!==origin.areaId || origin.kind==='folder' && dialog.scope.folderId!==origin.folderId));
   const linkedRecord = embeddedRecordId ? state.records.find(r => r.id === embeddedRecordId) : undefined;
   const [sources, setSources] = useState(false); const [copyText, setCopyText] = useState<string | null>(null);
+  const [connectModel, setConnectModel] = useState(false);
   const [demoDictation, setDemoDictation] = useState<'listening' | 'processing' | 'review' | null>(null);
   const [readingFiles, setReadingFiles] = useState(false);
   const composerHintId = useId();
   const draftCounterId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const sourceTrigger = useRef<HTMLButtonElement>(null);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
   const conversation = useRef<HTMLDivElement>(null); const composer = useRef<HTMLTextAreaElement>(null); const latestQuestion = useRef<HTMLDivElement>(null);
   const conversationContent = useRef<HTMLDivElement>(null);
   const restoredSource = useRef(false); const turnCount = dialog?.turns.length ?? 0;
@@ -295,7 +340,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   };
 
   const offline = state.settings.network === 'offline'; const pendingTurn = dialog?.turns.find(t => t.status === 'pending'); const invalid = dialog ? sourceError(state, dialog.scope) : null;
-  const liveVoice = useAssistantDictation(dialog?.id, assistantApiEnabled && !offline && !pendingTurn && state.authenticated, insertTranscript);
+  const liveVoice = useAssistantDictation(dialog?.id, assistantApi.connection, !offline && !pendingTurn && state.authenticated, insertTranscript);
   const dictation = assistantApiEnabled ? liveVoice.dictation?.phase : demoDictation;
   const pendingId = pendingTurn?.id;
   const pendingAnswer = pendingTurn?.answer;
@@ -627,11 +672,12 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
                     <MenuItem key={skill.id} checked={dialog.skill === skill.id} onSelect={() => setSkill(skill.id)}>{skill.label}</MenuItem>
                   ))}
                 </Menu>
-                <Menu align="start" label="Модель" trigger={<VButton type="button" size="500" variant="pseudo"
+                <Menu align="start" label="Модель" trigger={<VButton ref={modelTrigger} type="button" size="500" variant="pseudo"
                   startIcon="auto_awesome" aria-label={`Модель: ${modelName}`}>
                   <PromptComposerParameterLabel>{modelName}</PromptComposerParameterLabel>
                 </VButton>}>
                   <MenuItem checked onSelect={() => undefined}>{modelName}</MenuItem>
+                  {assistantApi.canConnect && <MenuItem onSelect={() => setConnectModel(true)}>Подключить GPT-6.2 Sol</MenuItem>}
                 </Menu>
               </>}
               trailingActions={atDraftLimit && <Text as="span" token="desktop/caption/regular/400" id={draftCounterId}>
@@ -655,6 +701,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
         </div>}
       </>}
     </section>
+    {connectModel && <AssistantAccess onClose={() => setConnectModel(false)} finalFocus={modelTrigger} />}
     {dialog && <SourcePicker dialog={dialog} open={sources} onClose={() => setSources(false)}
       onOpenPinnedRecord={pinnedRecord ? () => openPinnedRecord(pinnedRecord) : undefined} />}
     <Modal open={copyText !== null} onClose={() => setCopyText(null)} title="Скопируйте текст" description="Буфер обмена недоступен. Выделите текст и скопируйте его вручную."><Textarea aria-label="Текст для копирования" readOnly rows={10} value={copyText ?? ''} onFocus={e => e.target.select()} /><div className="modal-actions"><Button onClick={() => setCopyText(null)}>Готово</Button></div></Modal>

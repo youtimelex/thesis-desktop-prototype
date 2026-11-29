@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { transcribeDictation } from './assistantApi.ts';
+import { transcribeDictation, type AssistantConnection } from './assistantApi.ts';
 
 type Dictation =
   | { phase: 'starting' | 'processing' }
@@ -42,7 +42,7 @@ function cancelRecording(recording?: Recording | null) {
   releaseMicrophone(recording);
 }
 
-export function useAssistantDictation(dialogId: string | undefined, available: boolean, onTranscript: (text: string) => boolean) {
+export function useAssistantDictation(dialogId: string | undefined, connection: AssistantConnection | undefined, available: boolean, onTranscript: (text: string) => boolean) {
   const [dictation, setDictation] = useState<Dictation | null>(null);
   const [error, setError] = useState('');
   const current = useRef<Recording | null>(null);
@@ -77,7 +77,7 @@ export function useAssistantDictation(dialogId: string | undefined, available: b
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [dialogId, available]);
+  }, [dialogId, connection, available]);
 
   function finish() {
     const recording = current.current;
@@ -88,7 +88,7 @@ export function useAssistantDictation(dialogId: string | undefined, available: b
   }
 
   async function start() {
-    if (!available || !dialogId || current.current || document.hidden) return;
+    if (!connection || !available || !dialogId || current.current || document.hidden) return;
     setError('');
     const mimeType = typeof MediaRecorder !== 'undefined' && formats.find(type => MediaRecorder.isTypeSupported(type));
     if (!mimeType || !navigator.mediaDevices?.getUserMedia) {
@@ -146,7 +146,7 @@ export function useAssistantDictation(dialogId: string | undefined, available: b
           return;
         }
         try {
-          const transcript = await transcribeDictation(audio, recording.controller.signal);
+          const transcript = await transcribeDictation(connection, audio, recording.controller.signal);
           if (!isCurrent() || target.current.dialogId !== dialogId || !target.current.available) return;
           current.current = null;
           setDictation(target.current.onTranscript(transcript) ? null : { phase: 'review', transcript });
