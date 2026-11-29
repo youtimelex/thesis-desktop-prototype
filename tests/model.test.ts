@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assistantRequest, assistantSourceBudget } from '../src/assistantContext.ts';
 import { initialState, OWNER, SERVER } from '../src/fixtures.ts';
 import { filterMeetings } from '../src/model.ts';
 import { advanceRecord, answerFromSnapshots, areaAvailable, areaName, areaRecordCount, canEditTranscript, DEFAULT_FILTERS, dialogMatchesSearch, draftDestinationAvailable, filterDrafts, filterRecords, findTranscriptMatches, hydrateState, isActive, isStale, materialAvailable, materialPresentation, meetingDuration, normalizeMeetingUrl, normalizeServer, pluralConnections, pluralDrafts, pluralParticipants, pluralRecords, pluralSpeakers, pluralUtterances, recordDialog, recordDialogs, canManageInvitationDrafts, canEditDemoMembers, demoMembers, validateInvitationDrafts, reducer, retryPresentation, scopeLabel, scopeMaterials, scopeRecords, segmentAtTime, sourceError, sourceSnapshot, statusPresentation, transcriptEditReason, turnAccessible, validateFolder, validateWorkspace, versionNotice, visibleDialogs, visibleRecords, workspaceList } from '../src/model.ts';
@@ -10,6 +11,23 @@ const rec = (s: AppState, id = 'project-committee') => s.records.find(r => r.id 
 const dialog = (s: AppState, id = 'dialog-decisions') => s.dialogs.find(d => d.id === id)!;
 const all = { kind: 'all' as const };
 const tick = (s: AppState, count: number) => { for (let i = 0; i < count; i++) s = reducer(s, { type: 'tick', now: now + i * 1000 }); return s; };
+
+test('assistant context ranks a broad scope and keeps every explicitly selected record within the text budget', () => {
+  const base = dialog(initialState(), 'dialog-draft');
+  const sources = Array.from({ length: 14 }, (_, index) => ({
+    recordId: String(index), title: index === 13 ? 'Проект «Полюс»' : `Совещание ${index}`,
+    text: 'Обсудили результаты встречи. '.repeat(760), revision: 1, material: 'summary' as const,
+  }));
+  const turn = { id: 'api-turn', question: 'Что решили по Полюсу?', snapshots: sources, dueAt: 0, status: 'pending' as const, usedRecordIds: [], answer: '' };
+  const automatic = assistantRequest({ ...base, turns: [turn] }, turn);
+  assert.equal(automatic.sources[0].recordId, '13');
+  assert.ok(automatic.sources.length < sources.length);
+  const explicitTurn = { ...turn, snapshots: [sources[0], { ...sources[13], text: sources[13].text.repeat(5) }] };
+  const explicit = assistantRequest({ ...base, scope: { ...base.scope, mode: 'explicit', recordIds: ['0', '13'] }, turns: [explicitTurn] }, explicitTurn);
+  assert.deepEqual(explicit.sources.map(source => source.recordId), ['0', '13']);
+  assert.ok(explicit.sources.every(source => source.text.trim()));
+  assert.ok(explicit.sources.reduce((sum, source) => sum + source.text.length, 0) <= assistantSourceBudget);
+});
 
 test('library is seeded independently with sixteen records and one draft', () => {
   const s = initialState(); assert.equal(visibleRecords(s).length, 16); assert.equal(filterDrafts(s, all, DEFAULT_FILTERS).length, 1); assert.equal(s.records[0].id, 'project-committee');
@@ -310,6 +328,25 @@ test('retry after stop respects offline and deleted source without broadening', 
   let s = initialState(); s = reducer(s, { type: 'update-dialog', id: 'dialog-decisions', patch: { draft: 'Какие решения?' }, now }); s = reducer(s, { type: 'send', id: 'dialog-decisions', turnId: 'stopped', now }); s = reducer(s, { type: 'stop-turn', id: 'dialog-decisions', turnId: 'stopped', now });
   const offline = { ...s, settings: { ...s.settings, network: 'offline' as const } }; assert.equal(reducer(offline, { type: 'retry-turn', id: 'dialog-decisions', turnId: 'stopped', now }), offline);
   s = { ...s, records: s.records.filter(r => r.id !== 'project-committee') }; s = reducer(s, { type: 'retry-turn', id: 'dialog-decisions', turnId: 'stopped', now }); assert.equal(dialog(s).turns.at(-1)!.status, 'stopped');
+});
+
+test('stopping a streamed reply keeps only the visible prefix and its source restrictions', () => {
+  let s = initialState();
+  s = reducer(s, { type: 'update-dialog', id: 'dialog-decisions', patch: { draft: 'Какие решения приняты?' }, now });
+  s = reducer(s, { type: 'send', id: 'dialog-decisions', turnId: 'stream', now });
+  s = reducer(s, { type: 'assistant-tick', now: now + 1400 });
+  const visible = dialog(s).turns.at(-1)!.answer;
+  assert.ok(visible.length > 0);
+  s = reducer(s, { type: 'assistant-tick', now: now + 1900 });
+  assert.ok(dialog(s).turns.at(-1)!.answer.length > visible.length);
+  s = reducer(s, { type: 'stop-turn', id: 'dialog-decisions', turnId: 'stream', now: now + 1901, visibleLength: visible.length });
+  s = reducer(s, { type: 'tick', now: now + 10000 });
+  s = hydrateState(JSON.parse(JSON.stringify(s)), initialState());
+  const stopped = dialog(s).turns.at(-1)!;
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.answer, visible);
+  assert.ok(stopped.usedRecordIds.includes('project-committee'));
+  assert.equal(turnAccessible({ ...s, records: s.records.filter(r => r.id !== 'project-committee') }, stopped), false);
 });
 
 test('new empty workspace persists without changing existing records, folders or dialogs', () => {

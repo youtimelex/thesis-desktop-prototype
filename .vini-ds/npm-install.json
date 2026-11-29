@@ -1,8 +1,8 @@
 {
   "installer": "vini-npm",
-  "generation": "ec7fc589-0260-4235-92dd-33129f4a1c4f",
+  "generation": "a3c99b15-48b8-4ef9-80df-d43832ab4bcf",
   "distribution": {
-    "version": "0.1.0-alpha.15",
+    "version": "0.1.0-alpha.20",
     "ui": "@vini-ds/ui",
     "tokens": "@vini-ds/tokens",
     "agent": "@vini-ds/agent"
@@ -10,7 +10,11 @@
   "appRoot": ".",
   "entry": "src/main.tsx",
   "entryMode": "preserved-manual",
-  "configTable": "[mcp_servers.vini-ds]\ncommand = \"node\"\nargs = [\"/Users/aleksandrcagan/thesis/mvp0-desktop-vini-focus-preview/.vini-ds/npm-launcher.mjs\"]\nenabled = true\nstartup_timeout_sec = 10",
-  "skillSha256": "c2a2a0e901a0ee074c6e9a326a58199d05616b81c76340b593cd19d992e050c1",
-  "launcherSha256": "61158e0cd3e7125487de283da364a0fed0e30c667c43edbfd05d1a59740fa241"
+  "configTable": "[mcp_servers.vini-ds]\ncommand = \"node\"\nargs = [\"./.vini-ds/npm-launcher.mjs\"]\nenabled = true\nstartup_timeout_sec = 10",
+  "skillSha256": "46c3def72a7b3c937550ce014e2ac8261bc8bf072be7fcfb80736cb3182af322",
+  "launcherSha256": "dc7e7f9bd41941c13c6067d551f52acfb4422f409e0fd99518e4addf1090cdaf",
+  "claudeCode": {
+    "launcherSha256": "4f6f040a58e80dc5dec312da287398b83b9f2e019147fabaa182500b0618f2dd",
+    "hookSha256": "2a2f7cd1b10f0ee8c6047db1e2d8083951b19087fd00d7a789fc8e3badbc651a"
+  }
 }

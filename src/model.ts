@@ -381,7 +381,60 @@ export function answerFromSnapshots(question: string, snapshots: Snapshot[]) {
   return used.length ? { answer: `В выбранных записях зафиксировано:\n\n${excerpts.join('\n\n')}`, usedRecordIds: used } : { answer: 'В демонстрационном поиске не удалось найти совпадения по словам вопроса. Это не означает, что сведений нет в записях. Уточните, пожалуйста, встречу или тему и попробуйте ещё раз.', usedRecordIds: [] };
 }
 export function usedSources(turn: Turn) { return Array.isArray(turn.usedRecordIds) ? turn.snapshots.filter(s => turn.usedRecordIds.includes(s.recordId)) : turn.snapshots; }
-export function turnAccessible(state: AppState, turn: Turn) { return usedSources(turn).every(s => state.records.some(r => r.id === s.recordId && canRead(state, r))); }
+export function snapshotsAccessible(state: AppState, snapshots: Snapshot[]) {
+  return snapshots.every(s => state.records.some(r => r.id === s.recordId && canRead(state, r)));
+}
+function validApiSnapshots(dialog: AssistantDialog, snapshots: Snapshot[]) {
+  return snapshots.length > 0 && (!dialog.recordContextId
+    || (snapshots.length === 1 && snapshots[0].recordId === dialog.recordContextId));
+}
+export function turnAccessible(state: AppState, turn: Turn) {
+  return snapshotsAccessible(state, turn.apiAttempt && turn.answer ? turn.snapshots : usedSources(turn));
+}
+
+export function interruptApiReplies(dialogs: AssistantDialog[]): AssistantDialog[] {
+  return dialogs.map(dialog => dialog.turns.some(turn => turn.apiAttempt && turn.status === 'pending') ? {
+    ...dialog, turns: dialog.turns.map(turn => turn.apiAttempt && turn.status === 'pending' ? {
+      ...turn, status: 'error', error: 'Запрос прерван. Вопрос и источники сохранены.',
+    } : turn),
+  } : dialog);
+}
+
+function assistantReply(turn: Turn) {
+  const skillPrompt = turn.skill === 'summary' ? 'Кратко: итоги' : turn.skill === 'decisions' ? 'Решения и договорённости' : turn.skill === 'next-steps' ? 'Следующие шаги' : '';
+  const attachments = turn.attachments ?? [];
+  const result = turn.question || !attachments.length
+    ? answerFromSnapshots(skillPrompt ? `${turn.question} ${skillPrompt}` : turn.question, turn.snapshots)
+    : { answer: '', usedRecordIds: [] };
+  const excerpts = attachments.map(file => file.text.trim().slice(0, 240).split('\n').map(line => '> ' + line).join('\n'));
+  const attachmentAnswer = excerpts.length ? `Фрагменты приложенных текстов:\n\n${excerpts.join('\n\n')}` : '';
+  return { ...result, answer: [result.answer, attachmentAnswer].filter(Boolean).join('\n\n') };
+}
+
+function advanceAssistantReplies(state: AppState, now: number) {
+  const dialogs = state.dialogs.map(dialog => {
+    if (dialog.server !== state.server?.address || dialog.owner !== OWNER) return dialog;
+    const turns = dialog.turns.map((turn): Turn => {
+      const from = turn.streamFrom ?? turn.dueAt;
+      if (turn.status !== 'pending' || turn.apiAttempt || now < from) return turn;
+      if (state.settings.network === 'offline' || turn.failOnce) return {
+        ...turn, status: 'error', failOnce: false, error: 'Не удалось получить ответ. Вопрос и выбранные источники сохранены.',
+      };
+      if (!turn.snapshots.every(s => state.records.some(r => r.id === s.recordId && canRead(state, r)))) return {
+        ...turn, status: 'error', error: 'Один из источников больше недоступен. Измените выбор записей.',
+      };
+      const reply = assistantReply(turn);
+      if (now >= turn.dueAt) return { ...turn, ...reply, status: 'ready' };
+      const words = reply.answer.match(/\S+\s*/gu) ?? [];
+      const progress = (now - from) / (turn.dueAt - from);
+      const count = Math.min(Math.max(1, Math.floor(words.length * progress)), words.length);
+      const answer = words.slice(0, count).join('');
+      return answer.length > turn.answer.length ? { ...turn, answer, usedRecordIds: reply.usedRecordIds } : turn;
+    });
+    return turns.some((turn, index) => turn !== dialog.turns[index]) ? { ...dialog, turns } : dialog;
+  });
+  return dialogs.some((dialog, index) => dialog !== state.dialogs[index]) ? { ...state, dialogs } : state;
+}
 export type TranscriptMatch = { segmentId: string; start: number; end: number };
 export function findTranscriptMatches(segments: Segment[], query: string): TranscriptMatch[] {
   if (!query.trim()) return [];
@@ -389,7 +442,12 @@ export function findTranscriptMatches(segments: Segment[], query: string): Trans
   return segments.flatMap(segment => { const text = segment.text.toLocaleLowerCase('ru-RU'); const matches: TranscriptMatch[] = []; let from = 0; let at: number; while ((at = text.indexOf(needle, from)) !== -1) { matches.push({ segmentId: segment.id, start: at, end: at + needle.length }); from = at + needle.length; } return matches; });
 }
 export function segmentAtTime(segments: Segment[], seconds: number) { return segments.find(s => seconds >= s.start && seconds < s.end); }
-export function dialogTitle(dialog: AssistantDialog) { return dialog.customTitle || dialog.turns.length ? dialog.title : dialog.draft.trim() || 'Новый диалог'; }
+export function isAssistantPickerTrigger(text: string) { return /^[/@]$/.test(text.trim()); }
+export function dialogTitle(dialog: AssistantDialog) {
+  if (dialog.customTitle || dialog.turns.length) return dialog.title;
+  const draft = dialog.draft.trim();
+  return draft && !isAssistantPickerTrigger(draft) ? draft : 'Новый диалог';
+}
 export function dialogMatchesSearch(state: AppState, dialog: AssistantDialog, query: string) {
   const searchable = [dialogTitle(dialog), scopeLabel(state, dialog.scope), dialog.draft, ...dialog.turns.flatMap(turn => [turn.question, ...(turn.status === 'ready' && turnAccessible(state, turn) ? [turn.answer.replace(/[#*]/g, '')] : [])])];
   return searchable.join(' ').toLocaleLowerCase('ru-RU').includes(query.trim().toLocaleLowerCase('ru-RU'));
@@ -436,9 +494,11 @@ export type Action =
   | { type: 'add-assistant-attachments'; id: string; attachments: NonNullable<AssistantDialog['draftAttachments']> }
   | { type: 'remove-assistant-attachment'; id: string; attachmentId: string }
   | { type: 'delete-dialog'; id: string }
-  | { type: 'send'; id: string; turnId: string; now: number; failOnce?: boolean }
-  | { type: 'stop-turn'; id: string; turnId: string; now: number }
-  | { type: 'retry-turn'; id: string; turnId: string; now: number }
+  | { type: 'send'; id: string; turnId: string; now: number; failOnce?: boolean; apiAttempt?: string }
+  | { type: 'stop-turn'; id: string; turnId: string; now: number; visibleLength?: number }
+  | { type: 'retry-turn'; id: string; turnId: string; now: number; apiAttempt?: string }
+  | { type: 'api-reply'; id: string; turnId: string; attempt: string; now: number; event: { type: 'delta'; text: string } | { type: 'done'; recordIds: string[] } | { type: 'error'; error: string } }
+  | { type: 'assistant-tick'; now: number }
   | { type: 'server'; server: AppState['server'] }
   | { type: 'sign-in' }
   | { type: 'sign-out' };
@@ -546,20 +606,64 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'remove-assistant-attachment': return { ...state, dialogs: state.dialogs.map(d => d.id === action.id && ownDialog(d) ? { ...d, draftAttachments: d.draftAttachments?.filter(file => file.id !== action.attachmentId) } : d) };
     case 'delete-dialog': return { ...state, dialogs: state.dialogs.filter(d => !(d.id === action.id && ownDialog(d))) };
     case 'send': return { ...state, dialogs: state.dialogs.map(d => {
-      if (d.id !== action.id || !ownDialog(d) || !d.draft.trim() || d.turns.some(t => t.status === 'pending') || state.settings.network === 'offline' || sourceError(state, d.scope)) return d;
+      if (d.id !== action.id || !ownDialog(d) || (!d.draft.trim() && !d.draftAttachments?.length) || d.turns.some(t => t.status === 'pending') || state.settings.network === 'offline' || sourceError(state, d.scope)) return d;
       const question = d.draft.trim();
+      if (isAssistantPickerTrigger(question)) return d;
       const snapshots = scopeRecords(state, d.scope).map(sourceSnapshot).filter((s): s is Snapshot => s !== null);
-      return { ...d, title: d.turns.length || d.customTitle ? d.title : question.slice(0, 90), draft: '', draftAttachments: undefined, updatedAt: action.now, turns: [...d.turns, { id: action.turnId, question, skill: d.skill, attachments: d.draftAttachments, status: 'pending', snapshots, usedRecordIds: [], answer: '', dueAt: action.now + 3000, failOnce: action.failOnce }] };
+      if (action.apiAttempt && (!state.authenticated || !validApiSnapshots(d, snapshots))) return d;
+      const title = (question || d.draftAttachments?.[0]?.name || d.title).slice(0, 90);
+      return { ...d, title: d.turns.length || d.customTitle ? d.title : title, draft: '', draftAttachments: undefined, updatedAt: action.now, turns: [...d.turns, { id: action.turnId, question, skill: d.skill, attachments: d.draftAttachments, status: 'pending', snapshots, usedRecordIds: [], answer: '', streamFrom: action.now + 900, dueAt: action.now + 3000, failOnce: action.failOnce, apiAttempt: action.apiAttempt }] };
     }) };
     case 'stop-turn': {
       const dialog = state.dialogs.find(d => d.id === action.id && ownDialog(d));
-      if (!dialog?.turns.some(t => t.id === action.turnId && t.status === 'pending')) return state;
-      return { ...state, dialogs: state.dialogs.map(d => d.id === dialog.id && ownDialog(d) ? { ...d, updatedAt: action.now, turns: d.turns.map(t => t.id === action.turnId && t.status === 'pending' ? { ...t, status: 'stopped', error: undefined } : t) } : d) };
+      const turn = dialog?.turns.find(t => t.id === action.turnId && t.status === 'pending');
+      if (!dialog || !turn) return state;
+      const answer = turn.answer.slice(0, action.visibleLength ?? turn.answer.length);
+      return { ...state, dialogs: state.dialogs.map(d => d === dialog ? {
+        ...d, updatedAt: action.now,
+        turns: d.turns.map(t => t === turn ? { ...t, status: 'stopped', answer, usedRecordIds: answer ? t.usedRecordIds : [], error: undefined } : t),
+      } : d) };
     }
-    case 'retry-turn': return state.settings.network === 'offline' ? state : { ...state, dialogs: state.dialogs.map(d => d.id === action.id && ownDialog(d) && !d.turns.some(t => t.status === 'pending') ? { ...d, updatedAt: action.now, turns: d.turns.map(t => t.id === action.turnId && (t.status === 'error' || t.status === 'stopped') && t.snapshots.every(s => state.records.some(r => r.id === s.recordId && canRead(state, r))) ? { ...t, status: 'pending', failOnce: false, dueAt: action.now + 2000, error: undefined } : t) } : d) };
-    case 'server': return { ...state, server: action.server, authenticated: false, drafts: state.drafts.map(d => ({ ...d, paused: true })) };
+    case 'retry-turn': {
+      if (state.settings.network === 'offline') return state;
+      const dialog = state.dialogs.find(d => d.id === action.id && ownDialog(d));
+      const turn = dialog?.turns.find(t => t.id === action.turnId);
+      if (!dialog || !turn || dialog.turns.some(t => t.status === 'pending') ||
+          !snapshotsAccessible(state, turn.snapshots)) return state;
+      if (action.apiAttempt && (!state.authenticated || !validApiSnapshots(dialog, turn.snapshots))) return state;
+      if (turn.apiAttempt && !action.apiAttempt) return state;
+      return { ...state, dialogs: state.dialogs.map(d => d === dialog ? {
+        ...d, updatedAt: action.now,
+        turns: d.turns.map(t => t === turn ? { ...t, status: 'pending', answer: '', usedRecordIds: [], failOnce: false, streamFrom: action.now + 650, dueAt: action.now + 2000, error: undefined, apiAttempt: action.apiAttempt } : t),
+      } : d) };
+    }
+    case 'api-reply': {
+      if (!state.authenticated) return state;
+      const dialog = state.dialogs.find(d => d.id === action.id && ownDialog(d));
+      const turn = dialog?.turns.find(t => t.id === action.turnId && t.apiAttempt === action.attempt && t.status === 'pending');
+      if (!dialog || !turn) return state;
+      const { event } = action;
+      let next: Turn;
+      if (!snapshotsAccessible(state, turn.snapshots)) {
+        next = { ...turn, status: 'error', error: 'Один из источников больше недоступен. Измените выбор записей.' };
+      } else if (state.settings.network === 'offline') {
+        next = { ...turn, status: 'error', error: 'Нет сети. Вопрос и источники сохранены.' };
+      } else if (event.type === 'delta') {
+        next = { ...turn, answer: turn.answer + event.text };
+      } else if (event.type === 'done' && turn.answer.trim()) {
+        next = { ...turn, status: 'ready', usedRecordIds: turn.snapshots.filter(s => event.recordIds.includes(s.recordId)).map(s => s.recordId) };
+      } else {
+        next = { ...turn, status: 'error', error: event.type === 'error' ? event.error : 'Сервис вернул пустой ответ. Можно повторить запрос.' };
+      }
+      return { ...state, dialogs: state.dialogs.map(d => d === dialog ? {
+        ...d, updatedAt: event.type === 'delta' ? d.updatedAt : action.now,
+        turns: d.turns.map(t => t === turn ? next : t),
+      } : d) };
+    }
+    case 'server': return { ...state, server: action.server, authenticated: false, dialogs: interruptApiReplies(state.dialogs), drafts: state.drafts.map(d => ({ ...d, paused: true })) };
     case 'sign-in': return state.server ? { ...state, authenticated: true } : state;
-    case 'sign-out': return { ...state, authenticated: false, drafts: state.drafts.map(d => ({ ...d, paused: true })) };
+    case 'sign-out': return { ...state, authenticated: false, dialogs: interruptApiReplies(state.dialogs), drafts: state.drafts.map(d => ({ ...d, paused: true })) };
+    case 'assistant-tick': return state.authenticated ? advanceAssistantReplies(state, action.now) : state;
     case 'tick': {
       if (!state.authenticated) return state;
       let changed = false;
@@ -580,24 +684,8 @@ export function reducer(state: AppState, action: Action): AppState {
         if (next.resultId && !records.some(r => r.id === next.resultId)) records = [meetingResult(next, action.now), ...records];
         return next;
       });
-      const dialogs = state.dialogs.map(d => {
-        if (!ownDialog(d)) return d;
-        const turns = d.turns.map(t => {
-          if (t.status !== 'pending' || action.now < t.dueAt) return t;
-          changed = true;
-          if (state.settings.network === 'offline' || t.failOnce) return { ...t, status: 'error' as const, failOnce: false, error: 'Не удалось получить ответ. Вопрос и выбранные источники сохранены.' };
-          if (!t.snapshots.every(s => state.records.some(r => r.id === s.recordId && canRead(state, r)))) return { ...t, status: 'error' as const, error: 'Один из источников больше недоступен. Измените выбор записей.' };
-          const skillPrompt = t.skill === 'summary' ? 'Кратко: итоги' : t.skill === 'decisions' ? 'Решения и договорённости' : t.skill === 'next-steps' ? 'Следующие шаги' : '';
-          const result = answerFromSnapshots(skillPrompt ? `${t.question} ${skillPrompt}` : t.question, t.snapshots);
-          const attachments = t.attachments ?? [];
-          const excerpts = attachments.map(file => file.text.trim().slice(0, 240).split('\n').map(line => '> ' + line).join('\n'));
-          return { ...t, status: 'ready' as const, ...result,
-            answer: excerpts.length ? `${result.answer}\n\nФрагменты приложенных текстов:\n\n${excerpts.join('\n\n')}` : result.answer,
-          };
-        });
-        return turns.some((t, i) => t !== d.turns[i]) ? { ...d, turns } : d;
-      });
-      return changed ? { ...state, records, drafts, meetings, dialogs } : state;
+      const next = changed ? { ...state, records, drafts, meetings } : state;
+      return advanceAssistantReplies(next, action.now);
     }
   }
 }

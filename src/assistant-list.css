@@ -23,11 +23,21 @@
 .assistant-index-icon {align-self:flex-start;display:flex;align-items:center;justify-content:center;flex:0 0 25px;height:24px;color:var(--main-foreground-ghost);}
 .assistant-index-actions {position:absolute;right:8px;top:50%;transform:translateY(-50%);}
 .composer-context {max-width:735px;margin:0 auto 8px;}
-/* PromptComposer alpha.15 always renders submit. The app supplies stop in trailingActions. */
-.assistant-composer[data-answer-pending="true"] > form button[type="submit"]:disabled {
-  display: none;
-}
 .composer-attachments {max-block-size:var(--vini-base-sizing-3000, 120px);overflow:auto;}
+.composer-sent-files {align-self:flex-end;max-inline-size:100%;}
+.composer-suggestions {
+  display:grid;
+  gap:var(--vini-base-spacing-100);
+  padding:var(--vini-base-spacing-200);
+  min-inline-size:0;
+  border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);
+  border-radius:var(--vini-base-border-radius-400);
+  background:var(--vini-theme-main-base);
+  box-shadow:var(--vini-elevation-light-250);
+}
+.composer-suggestions > p {margin:0;padding:var(--vini-base-spacing-100) var(--vini-base-spacing-200);color:var(--vini-theme-main-foreground-secondary);}
+.composer-suggestions > [role="listbox"] {display:grid;gap:var(--vini-base-spacing-100);max-block-size:calc(var(--vini-base-sizing-900) * 4);overflow:auto;overscroll-behavior:contain;}
+.composer-suggestions [role="option"] {min-inline-size:0;justify-content:flex-start;text-align:start;}
 .assistant-layout .composer-hint {font-size:var(--vini-typography-font-size-400);line-height:var(--vini-typography-font-line-height-400);color:var(--main-foreground-secondary);margin-top:8px;flex-wrap:wrap;}
 
 /* The window names the section; the content header owns the current dialog. */
@@ -35,10 +45,14 @@
 .assistant-conversation-header .assistant-dialog-trigger {min-width:0;max-width:min(100%, 520px);}
 .assistant-dialog-trigger [data-slot="button-label"] {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .assistant-conversation-actions {display:flex;align-items:center;flex:none;gap:var(--vini-base-spacing-200);margin-inline-start:auto;}
-.assistant-dialog-menu {width:min(420px, calc(100vw - 32px));max-width:min(420px, calc(100vw - 32px));max-height:min(400px, var(--available-height, 400px));overflow-y:auto;}
-.assistant-dialog-menu-item {display:flex;gap:var(--vini-base-spacing-300);min-width:0;}
-.assistant-dialog-menu-title {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.assistant-dialog-menu-current,.assistant-dialog-menu-date {flex:none;color:var(--vini-theme-main-foreground-secondary);white-space:nowrap;}
+.assistant-dialog-menu {inline-size:420px;max-inline-size:var(--available-width);max-block-size:min(400px, var(--available-height));}
+@media (prefers-reduced-motion: reduce) {
+  /* Skip the global shortened transition so VINi can finish closing immediately. */
+  .assistant-dialog-menu {transition:none !important;}
+}
+.assistant-dialog-menu-title {flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.assistant-dialog-menu-date {flex:none;color:var(--vini-theme-main-foreground-secondary);white-space:nowrap;}
+.assistant-dialog-menu-hint {display:block;}
 .dialogue-context {display:flex;align-items:center;flex-wrap:wrap;gap:var(--vini-base-spacing-200);padding:var(--vini-base-spacing-200) var(--vini-base-spacing-500);border-bottom:1px solid var(--main-border);flex-shrink:0;font-size:var(--vini-typography-font-size-400);color:var(--main-foreground-secondary);}
 .dialogue-context-label {flex-shrink:0;}
 .dialogue-context-value {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 160px;}

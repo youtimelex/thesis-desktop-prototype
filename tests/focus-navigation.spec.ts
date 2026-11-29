@@ -422,15 +422,40 @@ test('the record list shows the source icon and accessible type for each entry',
 
 test('a source opened from a conversation returns to that conversation', async ({ page }) => {
   await page.goto('/?preview=1#/assistant/dialog-decisions');
-  const source = page.locator('.answer-sources button').first();
-  await expect(source).toBeVisible();
-  await source.click();
+  const sources = page.getByRole('button', { name: 'Источники ответа: Проектный комитет' });
+  await sources.click();
+  await page.getByRole('dialog', { name: 'Источники ответа' }).getByRole('button', { name: 'Открыть запись' }).click();
   await expect(page).toHaveURL(/#\/records\//);
   await expect(page.getByRole('button', { name: 'Записи', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Назад', exact: true }).click();
   await expect(page).toHaveURL(/#\/assistant\/dialog-decisions$/);
-  await expect(page.locator('.answer-sources button').first()).toBeFocused();
+  await expect(sources).toBeFocused();
 });
+
+for (const [surface, path, name] of [
+  ['global', '/assistant/dialog-decisions', /^История диалогов:/],
+  ['record', '/records/project-committee/assistant', /^История диалогов по записи:/],
+] as const) {
+  test(`${surface} Assistant closes history on immediate Escape with reduced motion`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/?preview=1#${path}`);
+    const switcher = page.getByRole('button', { name });
+    const popup = page.locator('.assistant-dialog-menu');
+    await switcher.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(switcher).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false');
+    await expect(popup).toHaveCount(0);
+    await expect(switcher).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menu', { name })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await expect(switcher).toBeFocused();
+  });
+}
 
 test('the content conversation switcher preserves drafts and list navigation history', async ({ page }) => {
   await page.goto('/?preview=1#/assistant');
@@ -450,15 +475,29 @@ test('the content conversation switcher preserves drafts and list navigation his
 
   const question = page.getByRole('textbox', { name: 'Вопрос Ассистенту' });
   await question.fill('Продолжить обсуждение комитета');
+  const history = page.getByRole('menu', { name: /^История диалогов:/ });
+  const allDialogs = history.getByRole('menuitem', { name: 'Все диалоги', exact: true });
+  const newDialog = history.getByRole('menuitem', { name: 'Новый диалог', exact: true });
+  const decisions = history.getByRole('menuitemradio', { name: /^Что решили на проектном комитете\?/ });
+  const pilot = history.getByRole('menuitemradio', { name: /^Как подготовиться к пилоту\?/ });
+  await switcher.press('ArrowDown');
+  await expect(allDialogs).toBeFocused();
+  await expect(decisions).toHaveAttribute('aria-checked', 'true');
+  await allDialogs.press('ArrowDown');
+  await expect(newDialog).toBeFocused();
+  await newDialog.press('Escape');
+  await expect(history).toBeHidden();
+  await expect(switcher).toBeFocused();
   await switcher.click();
-  await expect(page.getByRole('menuitem', { name: 'Все диалоги', exact: true })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Новый диалог', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: /^Как подготовиться к пилоту\?/ }).click();
+  await pilot.click();
+  await expect(history).toBeHidden();
   await expect(page).toHaveURL(/#\/assistant\/dialog-pilot$/);
   await expect(question).toHaveValue('');
 
   await switcher.click();
-  await page.getByRole('menuitem', { name: /^Что решили на проектном комитете\?/ }).click();
+  await expect(pilot).toHaveAttribute('aria-checked', 'true');
+  await decisions.click();
+  await expect(history).toBeHidden();
   await expect(page).toHaveURL(/#\/assistant\/dialog-decisions$/);
   await expect(question).toHaveValue('Продолжить обсуждение комитета');
 

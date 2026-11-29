@@ -50,9 +50,12 @@ Keep code, applicable tests and documentation consistent when an accepted rule c
 
 ## Implementation boundary
 
-SSO, Thesis API, media capture, upload, conference agent, recognition, LLM,
-server authorization and synchronization are simulated or absent. Client guards
-and reducer actions are not a backend contract. Local export, clipboard, browser
+SSO, Thesis API, recording capture, upload, conference agent, server authorization
+and synchronization are simulated or absent. The local opt-in Assistant API
+supports dictation and OpenAI answers on both Assistant surfaces. The record
+Assistant uses its own recording and the global Assistant uses its selected scope.
+See [Assistant API](docs/assistant-api-plan.md) for scope and configuration.
+Client guards and reducer actions are not a backend contract. Local export, clipboard, browser
 sharing and printing have real browser effects as described in chapter 3.
 
 <!-- BEGIN:vini-npm -->
@@ -64,3 +67,22 @@ status colors. Settings use native VINi Card composition. The blue informational
 Alert in the record list is a documented product exception. Use installed public
 components, props, slots and tokens; verify the actual client MCP project identity
 before interpreting its results as this project's contract.
+
+## Updating a VINi component
+
+1. Before changing the integration, open the complete relevant example in
+   Atlas and exercise it in the browser.
+   Review the surrounding composition and the full interaction sequence. Match
+   the example's variant and public API to the VINi release installed here.
+   [VINi Atlas](https://vini-atlas.twc1.net/)
+2. Map the example's states, interactions and transitions to Thesis data and
+   product rules. Use the installed component's public props and slots and
+   connect its callbacks to the existing Thesis state, permissions and
+   navigation. Cover every Thesis surface that uses the component. For
+   `PromptComposer`, this includes the global Assistant and the Assistant in a
+   recording.
+3. Verify the resulting scenarios in the running prototype at
+   `http://127.0.0.1:4192/?preview=1` in a separate browser context. Exercise
+   applicable success, empty, loading, error, cancellation and recovery states,
+   as well as keyboard focus and narrow layouts. Record the scenarios verified
+   in the browser and any intentional differences from the Atlas example.

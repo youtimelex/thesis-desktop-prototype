@@ -48,8 +48,9 @@ export type AssistantAttachment = { id: string; name: string; text: string };
 export type Turn = {
   skill?: AssistantSkill;
   attachments?: AssistantAttachment[];
+  apiAttempt?: string;
   id: string; question: string; status: 'pending' | 'ready' | 'error' | 'stopped'; snapshots: Snapshot[];
-  usedRecordIds: string[]; answer: string; dueAt: number; failOnce?: boolean; error?: string;
+  usedRecordIds: string[]; answer: string; dueAt: number; streamFrom?: number; failOnce?: boolean; error?: string;
 };
 export type AssistantDialog = {
   id: string; title: string; customTitle?: boolean; draft: string; server: string; owner: string;

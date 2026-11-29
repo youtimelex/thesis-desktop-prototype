@@ -130,7 +130,7 @@ test('a local unsent recording keeps a draft but never fabricates available sour
 test('partial transcript can be used as a record conversation with its existing notice', async ({ page }) => {
   await openRecord(page, 'contractor-meeting'); await openAssistant(page); await expect(page.getByTestId('record-assistant').locator('.composer-source-row')).toHaveCount(0);
   await draft(page).fill('Кратко по выбранным записям'); await page.getByRole('button', { name: 'Отправить вопрос' }).click(); await page.clock.runFor(4000);
-  await expect(page.getByText('По распознанной части', { exact: true })).toBeVisible(); await expect(page.locator('.answer-sources button').first()).toContainText('Транскрипция целиком');
+  await expect(page.getByText('По распознанной части', { exact: true })).toBeVisible(); await expect(page.locator('.answer-sources button').first()).toHaveAccessibleName(/^Открыть транскрипцию/);
   const linked = (await saved(page)).dialogs.find(d => d.recordContextId === 'contractor-meeting')!; expect(linked.turns[0].snapshots[0].material).toBe('transcript');
 });
 

@@ -146,7 +146,7 @@ test('Assistant launched from a folder uses only its records and shows the actua
   await page.getByRole('textbox', { name: 'Вопрос Ассистенту' }).fill('Кратко по выбранным записям'); await page.getByRole('button', { name: 'Отправить вопрос' }).click(); await page.clock.runFor(4000);
   const created = (await saved(page)).dialogs[0]; expect(created.scope.folderId).toBe('project-planning'); expect(created.scope.areaId).toBe('project');
   expect(created.turns[0].snapshots.map(source => source.recordId)).toEqual(['project-committee']); expect(created.turns[0].snapshots[0].material).toBe('summary');
-  await expect(page.locator('.answer-sources button').first()).toContainText('Резюме целиком');
+  await expect(page.locator('.answer-sources button').first()).toHaveAccessibleName(/^Открыть резюме/);
   await page.getByRole('button', { name: 'К папке «Планирование»' }).click(); await expect(page.getByRole('heading', { name: 'Планирование', exact: true })).toBeVisible();
 });
 

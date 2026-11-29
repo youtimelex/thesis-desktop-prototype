@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { assistantApi } from '../server/assistant-api.mjs';
+import { writeOpenAIError } from '../server/openai-error-log.mjs';
+
+const origin = 'http://127.0.0.1:4192';
+const question = {
+  question: 'Сколько длится пилот?',
+  sources: [{ recordId: 'team-sync', title: 'Синхронизация команды', material: 'summary', text: 'Пилот продлится две недели.' }],
+  attachments: [],
+  history: [],
+};
+
+async function call(handler, action, body, contentType, requestOrigin = origin) {
+  const req = Object.assign(Readable.from([Buffer.from(body)]), {
+    url: `/api/thesis-assistant/${action}`,
+    method: 'POST',
+    headers: { host: '127.0.0.1:4192', origin: requestOrigin, 'content-type': contentType },
+    socket: { remoteAddress: '127.0.0.1' },
+  });
+  const res = Object.assign(new EventEmitter(), {
+    status: 0, output: '', headersSent: false, headers: new Headers(),
+    setHeader(name, value) { this.headers.set(name, value); },
+    writeHead(status) { this.status = status; this.headersSent = true; },
+    flushHeaders() {},
+    write(value) { this.output += value; },
+    end(value) { this.output += value; },
+  });
+  await handler(req, res, () => assert.fail('Route fell through'));
+  return res;
+}
+
+test('single-record API uses Sol medium and streams only public answer events', async () => {
+  const handler = assistantApi({ live: true, apiKey: 'fixture', send: async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/responses');
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.model, 'gpt-6.2-sol');
+    assert.deepEqual(payload.reasoning, { effort: 'medium' });
+    assert.equal(payload.store, false);
+    assert.equal(payload.stream, true);
+    const { recordId, ...material } = question.sources[0];
+    assert.deepEqual(JSON.parse(payload.input), { ...question, sources: [{ number: 1, ...material }] });
+    const events = [
+      { type: 'response.reasoning_summary_text.delta', delta: 'internal' },
+      { type: 'response.output_text.delta', delta: 'Две ' },
+      { type: 'response.output_text.delta', delta: 'недели.' },
+      { type: 'response.completed' },
+    ];
+    const bytes = Buffer.from(events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''));
+    const russian = bytes.indexOf(Buffer.from('Д')) + 1;
+    return new Response(Readable.toWeb(Readable.from([bytes.subarray(0, russian), bytes.subarray(russian)])), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  } });
+  const res = await call(handler, 'answer', JSON.stringify(question), 'application/json');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.output.trim().split('\n').map(JSON.parse), [
+    { type: 'delta', text: 'Две ' }, { type: 'delta', text: 'недели.' }, { type: 'done', recordIds: ['team-sync'] },
+  ]);
+});
+
+test('multi-record API resolves a split source marker only to provided records', async () => {
+  const selected = [...question.sources, { recordId: 'supplier-deadline', title: 'Сроки поставки', material: 'transcript', text: 'Поставку перенесли на пятницу.' }];
+  const handler = assistantApi({ live: true, apiKey: 'fixture', send: async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    assert.match(payload.instructions, /\[\[sources:/);
+    assert.deepEqual(JSON.parse(payload.input).sources, selected.map(({ recordId, ...source }, index) => ({ number: index + 1, ...source })));
+    const events = [
+      { type: 'response.output_text.delta', delta: 'Пилот продлится ' },
+      { type: 'response.output_text.delta', delta: 'две недели.\n[[sou' },
+      { type: 'response.output_text.delta', delta: 'rces:1,999,1]]' },
+      { type: 'response.completed' },
+    ];
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  } });
+  const res = await call(handler, 'answer', JSON.stringify({ ...question, sources: selected }), 'application/json');
+  assert.equal(res.status, 200);
+  const events = res.output.trim().split('\n').map(JSON.parse);
+  assert.equal(events.filter(event => event.type === 'delta').map(event => event.text).join(''), 'Пилот продлится две недели.');
+  assert.deepEqual(events.at(-1), { type: 'done', recordIds: ['team-sync'] });
+});
+
+test('empty source selection cannot make a provider request', async () => {
+  const handler = assistantApi({ live: true, apiKey: 'fixture', send: () => assert.fail('Unexpected provider call') });
+  const res = await call(handler, 'answer', JSON.stringify({ ...question, sources: [] }), 'application/json');
+  assert.equal(res.status, 400);
+});
+
+test('dictation supplies bounded audio to the speech endpoint and returns only text', async () => {
+  const handler = assistantApi({ live: true, apiKey: 'fixture', send: async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions');
+    assert.equal(options.body.get('model'), 'gpt-transcribe');
+    assert.deepEqual(options.body.getAll('languages[]'), ['ru']);
+    assert.equal(options.body.has('language'), false);
+    assert.equal(options.body.get('file').name, 'dictation.webm');
+    return Response.json({ text: ' Две недели. ' });
+  } });
+  const res = await call(handler, 'transcribe', 'audio fixture', 'audio/webm;codecs=opus');
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.output), { transcript: 'Две недели.' });
+});
+
+test('disabled or cross-origin requests never call the provider', async () => {
+  const send = async () => assert.fail('Provider must not be called');
+  const body = JSON.stringify(question);
+  const disabled = await call(assistantApi({ live: true, send }), 'answer', body, 'application/json');
+  assert.equal(disabled.status, 503);
+  const denied = await call(assistantApi({ live: true, apiKey: 'fixture', send }), 'answer', body, 'application/json', 'https://example.org');
+  assert.equal(denied.status, 403);
+});
+
+test('OpenAI connection error logs a transport cause and correlates the local and upstream request headers', async () => {
+  const apiKey = 'sk-fixture-do-not-log';
+  const reports = [];
+  let requestId;
+  const handler = assistantApi({ live: true, apiKey, reportError: entry => reports.push(entry), send: async (_url, options) => {
+    requestId = options.headers['X-Client-Request-Id'];
+    throw new TypeError(`fetch failed for ${apiKey}: ${question.question}`, { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+  } });
+  const res = await call(handler, 'answer', JSON.stringify(question), 'application/json');
+  assert.equal(res.status, 502);
+  assert.match(requestId, /^[0-9a-f-]{36}$/);
+  assert.equal(res.headers.get('x-request-id'), requestId);
+  assert.equal(reports.length, 1);
+  const { time, elapsedMs, ...report } = reports[0];
+  assert.match(time, /^\d{4}-\d{2}-\d{2}T/);
+  assert.ok(elapsedMs >= 0);
+  assert.deepEqual(report, {
+    event: 'thesis.assistant.openai_error', requestId, operation: 'answer', stage: 'openai_request',
+    reason: 'transport_error', transportCode: 'UND_ERR_CONNECT_TIMEOUT', httpStatus: 502,
+  });
+});
+
+test('OpenAI HTTP failure records only allowlisted provider metadata and writes a private JSON line', async t => {
+  const temp = mkdtempSync(join(tmpdir(), 'thesis-openai-log-test-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const log = join(temp, 'logs', 'openai-errors.jsonl');
+  t.mock.method(console, 'error', () => undefined);
+  const requestId = 'req_1702f516ca4a4658bd53874a17f03d1a';
+  const apiKey = 'sk-fixture-do-not-log';
+  const handler = assistantApi({ live: true, apiKey, reportError: entry => writeOpenAIError(entry, log), send: async () => (
+    Response.json({ error: { code: 'insufficient_quota', message: `Reflected ${apiKey} and private audio text` } }, {
+      status: 429, headers: { 'x-request-id': requestId },
+    })
+  ) });
+  const res = await call(handler, 'transcribe', 'audio secret', 'audio/webm');
+  assert.equal(res.status, 429);
+  const line = readFileSync(log, 'utf8');
+  assert.equal(line.trim().split('\n').length, 1);
+  assert.doesNotMatch(line, /sk-fixture|private audio text|audio secret/);
+  const entry = JSON.parse(line);
+  assert.equal(entry.requestId, res.headers.get('x-request-id'));
+  assert.equal(entry.openaiRequestId, requestId);
+  assert.equal(entry.openaiStatus, 429);
+  assert.equal(entry.operation, 'transcribe');
+  assert.equal(entry.stage, 'openai_http');
+  assert.equal(entry.reason, 'openai_http_error');
+  assert.equal(entry.openaiErrorCode, 'insufficient_quota');
+  assert.equal(statSync(log).mode & 0o777, 0o600);
+});
+
+test('malformed OpenAI stream logs its stage and both IDs without the malformed payload', async () => {
+  const reports = [];
+  const openaiRequestId = 'req_42fa28388af8468c98906ce6915000bd';
+  const handler = assistantApi({ live: true, apiKey: 'fixture', reportError: entry => reports.push(entry), send: async () => (
+    new Response('data: malformed private dialogue\n\n', {
+      headers: { 'content-type': 'text/event-stream', 'x-request-id': openaiRequestId },
+    })
+  ) });
+  const res = await call(handler, 'answer', JSON.stringify(question), 'application/json');
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.output).type, 'error');
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].requestId, res.headers.get('x-request-id'));
+  assert.equal(reports[0].openaiRequestId, openaiRequestId);
+  assert.equal(reports[0].stage, 'response_stream');
+  assert.equal(reports[0].reason, 'invalid_stream_event');
+  assert.doesNotMatch(JSON.stringify(reports), /private dialogue/);
+});

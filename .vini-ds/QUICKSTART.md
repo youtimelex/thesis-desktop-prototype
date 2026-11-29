@@ -82,17 +82,17 @@ font, override component internals, or add unrequested features or platform supp
 consistent words for actions, errors and empty states. Show pending, error, empty and success
 states when they correspond to real behavior in the task; do not invent them as decoration.
 
-After the final edit, review the actual running interface and exercise the changed interaction.
-Check it against the page context: does information order support the task, are frequent actions
-accessible, and is the scope and result of a change clear? Check the relevant narrow layout and
-keyboard path when applicable. Report what you inspected and
-any part that could not be verified. A preview or check does not by itself establish product
-acceptance, accessibility conformance or native platform support.
+After the final edit and before handing off for review, walk through the full user scenario
+from the task yourself in the browser. Start from the user's usual entry point, perform the
+actions in order, and compare what the interface shows with the expected results. For example,
+after saving a setting, reopen the form and verify the saved value.
 
-Also inspect the CSS and inline styles changed in this task: if a rule reaches inside a VINi
-component (for example through `data-slot`), check it against the installed component's
-documented customization API. Remove unsupported internal overrides; choose a public variant
-or adjust the surrounding composition.
+Check whether the information order supports the task, frequent actions are accessible, and
+the scope and result of a change are clear. Check the narrow layout and keyboard path when
+applicable. In the report, briefly record the path you completed and the result you observed.
+If you could not complete the scenario, name the step where you stopped and what remains
+unverified. A preview or check does not by itself establish product acceptance, accessibility
+conformance or native platform support.
 
 ## Styles and root
 
@@ -299,6 +299,12 @@ app, package versions, generation and current native MCP connection separately a
 
 The package's `mcp.mjs` is a read-only local STDIO MCP server. It requires Node 20+, reads its installed context and does not fetch private GitHub content. The CLI prepares project-local configuration and Skill; the client still needs to load the trusted project and establish an actual MCP connection. Read `vini://system/current` and a component contract in that client to verify the connection. The public server does not expose internal product slices, release-upload tools, private Figma links or private update channels.
 
+If the client forcibly terminates a managed connection during startup, the next
+start can retire the orphaned startup lock when its owner is confirmed dead.
+A live owner, an install or refresh transaction, or a lock with uncertain
+ownership still blocks startup and requires inspection. Do not delete that lock
+to force a connection.
+
 At the start of each agent work session in a project connected to VINi, regardless of the task topic, if `vini://runtime/connection` is available, compare its projectRoot with the actual project and call `check_updates` once only if they match. If that resource is unavailable on a direct MCP, call `check_updates` once and compare its non-null canonical `observedProjectRoot` with the actual project's canonical path before interpreting the result. The field identifies the directory read by the check, not the chat or a managed connection; it does not support refresh or replace client-session verification. A missing or different path cannot establish this project's update status. Do not treat a connection from another project as this project's update check. Report a newer release only when the result confirms a newer version and verified metadata; describe `available.changes` only when it applies to the exact installed version. If it does not, consult the published Atlas history when available and make any uncovered changes explicit. Unavailable registry, inconsistent installation or an unknown comparison is not evidence of no update; disclose uncertainty when update status matters. Update discovery failure alone does not block the task, but existing package, contract and selected-client alignment requirements still apply. The check never installs or executes registry code and does not run in the background. The client may not load this instruction or invoke the agent or connection merely because a chat was opened. Previously installed versions need an update to receive this instruction. Upon a user request to update, review the exact CLI version's `update --plan`, then explicitly run `update`. Registry metadata does not verify installed tarball bytes or replace the product's build and checks.
 
 When an exact target has already been selected, optionally pass `target` to `check_updates` as `{ "version": "…", "ui": "…", "tokens": "…", "agent": "…" }` with the exact version and published names. Its comparisons with installed packages, receipt, context and registry latest are separate; the supplied target itself is not independently authenticated. Without a target, the tool does not choose one for the user.
@@ -314,3 +320,48 @@ After a package-name migration, the already published alpha.3 MCP may report a p
 Report package installation, the original page check, and the chosen client's MCP check independently. For an update that includes Agent/MCP, call that complete route fully verified only when the installed set matches the chosen release, the original page and affected interaction have been checked, and all three MCP reads through one unchanged identified connection agree with that set. A successful build or standalone MCP check does not establish the others. An Atlas/package/screen result can be complete while optional MCP verification remains pending. Cancellation or disconnection may leave a request outcome unknown; never silently repeat it.
 
 When using the public agent, install or update its version together with the matching component and token versions. The application's own build, tests and review remain necessary after an update. The agent context does not certify the installed dependency graph or silently change it.
+
+### Checking list components in a running screen
+
+When your installed MCP lists `validate_component_usage`, open the list in a browser and exercise two states. Import `captureComponentUsage` from the installed agent package's `./usage` export in your browser test driver. With Playwright, use `await paginator.evaluate(captureComponentUsage, 'paged-list')` on the visible navigation after switching to a page size that shows at least two pages. Apply a search with no matches, wait for its message, and use `await message.evaluate(captureComponentUsage, 'no-results')` on that exact message element, scoped to the result list. Pass each returned `sample` and the actual installed UI package's `uiVersion` to the MCP tool. The samples contain slot and destination comparisons without the product's URLs or search text.
+
+Read each finding's component contract, correct the usage, rebuild and recapture both states. Verify a page link by opening it directly, reloading and using browser history. A skipped or inapplicable check leaves that scenario outside the reported coverage.
+
+## Screen authoring with the installed catalog
+
+Search for the product task with `search_ds`. Read the returned component or pattern contract, or the example details and file manifest. Examples can require direct dependencies and attribution. Use the product documentation for tasks, data and behavior.
+
+For the changed consumer files, pass the result of `collectInstalledSource({ projectRoot, file })` from the agent package's `/source` export to `review_source_usage`. The local helper accepts optional TypeScript JS and PostCSS parsers, explicit project import replacements, approved exceptions, declared surface roles and changed line ranges. Run the product typecheck for the installed declarations. A skipped parser, a dynamic prop or an untested interaction remains open.
+
+For TypeScript 7 the helper obtains a syntax tree and syntactic diagnostics from the project's installed native compiler. Its virtual project contains only the selected file, including for a configless JSX sample. Earlier JS compiler packages use their existing parser. If the native executable or the required API exports are unavailable, the result names the missing check. Keep the source review alongside the project typecheck and browser results.
+
+Complete the browser walkthrough in [Product context and page assembly](#product-context-and-page-assembly). Use `review_screen` with the applicable list, form or monitoring scenario and pass observations from the walkthrough. For a narrow primary action, wait for fonts and evaluate `capturePrimaryAction` from the agent package's `/screen` export on that control. For the visible paginator and no-results message use `validate_component_usage`. Record a discovery miss with `prepare_feedback_case` and keep the returned replay with the task.
+
+### Run the form self-review
+
+Start with `review_screen({uiVersion, scenario: "form"})`. Use the product's test preview and fixtures. The local runner uses the consumer's TypeScript, Playwright Chromium and axe-core installations. Keep the page, source entry and dependencies on the same build. Select the tsconfig that actually includes the changed form. For a configless JSX fixture pass `entry: "src/App.jsx"`.
+
+In a local test driver that defines your form's readiness and state assertions, run:
+
+```js
+import { runFormReview } from '@vini-ds/agent/form-review';
+const { directory, formRun } = await runFormReview({
+  projectRoot: process.cwd(), url: previewUrl, outputDir: 'test-results',
+  ready: waitForForm,
+  states: [
+    { id: 'initial', exercise: assertDefaults },
+    { id: 'invalid', exercise: submitInvalidAndAssertError },
+    { id: 'saved', exercise: submitEditAndAssertSuccess },
+  ],
+});
+```
+
+Use a fresh fixture in each state. Add named exercises for conditional sections, persistence after reload and recoverable failures when relevant. Each exercise must assert the expected outcome. Read the compiler log and each axe report, including its incomplete results. Open the wide and narrow PNGs from `directory` and inspect the rendered state. Pass `formRun`, the existing interaction evidence and `visualChecks: [{ image, outcome, evidence }]` to the same MCP tool. Refer to the exact PNG filename and describe what you observed. Fix actionable findings and rerun against the updated preview before handoff.
+
+The axe `color-contrast` rule applies to product markup, including content nested inside VINi components. The runner exempts individual elements whose CSS module classes match the installed VINi stylesheet and where it finds no product appearance override. Other axe rules still apply to those elements. If the installed styles cannot be identified, the contrast rule runs on the entire page.
+
+On initial form captures the runner identifies the rendered page backdrop at both widths automatically. For a list or monitoring screen, import `capturePageBackdrop` from `@vini-ds/agent/form-review`, call `await capturePageBackdrop(page)` on the resting preview in an isolated Playwright context, and submit the returned samples in `pageBackdrops` to `review_screen`. Supply the page without a selector or CSS policy. The helper tests which shell paints the visible margins and which semantic token drives its background. Review `page-backdrop/<width>` for the element, observed token and expected `main/space`. Obscured margins, unsupported paints or an unproven token remain open for inspection. Check working panels and secondary surfaces separately.
+
+The initial form also checks every visible, enabled VINi Select with its default DOM slot. For a fixture state that reveals additional Select controls, set `reviewSelects: true` on the state and leave the listboxes closed after its exercise. The runner opens each listbox with Enter, scans the whole open page using axe-core (including the portaled list), sends Escape to the currently focused element and verifies that the listbox closes and focus returns to its original trigger. Read `select-open/*`, `select-axe/*` and `select-escape/*` in the MCP response and use the per-list axe report to check incomplete rules. On a screen reader, verify the control name, announced selected and focused options and the announcement after Escape.
+
+The initial capture checks the rendered VINi Button variant of the single visible, enabled submit button in the form dialog or page. Read `primary-action-variant/*` in the report. Use `primaryAction: page => locator` on a state to identify the action if it is ambiguous or only enabled later. If the accepted form contract explicitly calls for a secondary main action, pass its reason in `secondaryActionReason`.
