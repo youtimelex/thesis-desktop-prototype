@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { assistantApi } from '../server/assistant-api.mjs';
+import { createDailyQuota } from '../server/assistant-quota.mjs';
+import { BlobPreconditionFailedError } from '@vercel/blob';
 import { writeOpenAIError } from '../server/openai-error-log.mjs';
 
 const origin = 'http://127.0.0.1:4192';
@@ -16,11 +18,11 @@ const question = {
   history: [],
 };
 
-async function call(handler, action, body, contentType, requestOrigin = origin, method = 'POST', authorization) {
+async function call(handler, action, body, contentType, requestOrigin = origin, method = 'POST') {
   const req = Object.assign(Readable.from([Buffer.from(body)]), {
     url: `/api/thesis-assistant/${action}`,
     method,
-    headers: { host: '127.0.0.1:4192', origin: requestOrigin, 'content-type': contentType, authorization },
+    headers: { host: '127.0.0.1:4192', origin: requestOrigin, 'content-type': contentType, 'x-vercel-forwarded-for': '192.0.2.1' },
     socket: { remoteAddress: '127.0.0.1' },
   });
   const res = Object.assign(new EventEmitter(), {
@@ -35,39 +37,86 @@ async function call(handler, action, body, contentType, requestOrigin = origin, 
   return res;
 }
 
-test('published API allows Layero preflight and requires a separate access code for both actions', async () => {
+test('published API shares quota across answers and dictation and fails closed', async () => {
   const published = 'https://thesis-desktop-demo.layero.app';
-  const accessCode = 'assistant-api-test-code-123456';
-  const authorization = `Bearer ${accessCode}`;
   const calls = [];
-  const handler = assistantApi({ live: true, remote: true, apiKey: 'fixture', accessCode, send: async url => {
-    calls.push(url.split('/').at(-1));
-    if (url.endsWith('transcriptions')) return Response.json({ text: 'Две недели.' });
-    return new Response('data: {"type":"response.output_text.delta","delta":"Две недели."}\n\ndata: {"type":"response.completed"}\n\n', {
-      headers: { 'content-type': 'text/event-stream' },
-    });
-  } });
-  const locked = await call(handler, 'status', '', '', published, 'GET');
-  assert.deepEqual(JSON.parse(locked.output), { live: false, accessRequired: true });
-  const unlocked = await call(handler, 'status', '', '', published, 'GET', authorization);
-  assert.deepEqual(JSON.parse(unlocked.output), { live: true, accessRequired: true });
+  let reservations = 0;
+  let quota = 'accepted';
+  const reserveQuota = async headers => {
+    assert.equal(headers['x-vercel-forwarded-for'], '192.0.2.1');
+    reservations++;
+    if (quota === 'unavailable') throw new Error('test storage outage');
+    return quota;
+  };
+  const handler = assistantApi({
+    live: true, remote: true, apiKey: 'fixture', reserveQuota, reportError() {},
+    send: async url => {
+      calls.push(url.split('/').at(-1));
+      if (url.endsWith('transcriptions')) return Response.json({ text: 'Две недели.' });
+      return new Response('data: {"type":"response.output_text.delta","delta":"Две недели."}\n\ndata: {"type":"response.completed"}\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  });
+  const status = await call(handler, 'status', '', '', published, 'GET');
+  assert.deepEqual(JSON.parse(status.output), { live: true });
+  const unconfigured = assistantApi({ live: true, remote: true, apiKey: 'fixture', send: () => assert.fail('Unexpected provider call') });
+  assert.equal((await call(unconfigured, 'answer', JSON.stringify(question), 'application/json', published)).status, 503);
   const preflight = await call(handler, 'answer', '', '', published, 'OPTIONS');
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), published);
-  assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Authorization/);
-  const elsewhere = await call(handler, 'answer', '', 'application/json', origin, 'POST', authorization);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Headers'), 'Content-Type');
+  const elsewhere = await call(handler, 'answer', '', 'application/json', origin);
   assert.equal(elsewhere.status, 403);
   assert.equal(elsewhere.headers.has('Access-Control-Allow-Origin'), false);
-  for (const [action, body, contentType] of [
-    ['answer', JSON.stringify(question), 'application/json'],
-    ['transcribe', 'test audio', 'audio/webm'],
-  ]) {
-    const denied = await call(handler, action, body, contentType, published, 'POST', 'Bearer invalid');
-    assert.equal(denied.status, 401);
-    const accepted = await call(handler, action, body, contentType, published, 'POST', authorization);
-    assert.equal(accepted.status, 200);
+  assert.equal((await call(handler, 'answer', '{}', 'application/json', published)).status, 400);
+  assert.equal(reservations, 0);
+  assert.equal((await call(handler, 'answer', JSON.stringify(question), 'application/json', published)).status, 200);
+  assert.equal((await call(handler, 'transcribe', 'test audio', 'audio/webm', published)).status, 200);
+  for (const [result, expected] of [['visitor', 429], ['daily', 429], ['unavailable', 503]]) {
+    quota = result;
+    assert.equal((await call(handler, 'answer', JSON.stringify(question), 'application/json', published)).status, expected);
   }
+  assert.equal(reservations, 5);
   assert.deepEqual(calls, ['responses', 'transcriptions']);
+});
+
+test('daily quota atomically limits visitors and the whole demo and resets at Moscow midnight', async () => {
+  let payload;
+  let revision = 0;
+  let now = new Date('2026-12-02T20:59:59Z');
+  const reserve = createDailyQuota({
+    token: 'fixture',
+    now: () => now,
+    read: async (_path, options) => {
+      assert.equal(options.useCache, false);
+      if (payload) return { stream: new Response(payload).body, blob: { etag: String(revision) } };
+      return null;
+    },
+    write: async (_path, next, options) => {
+      if (payload ? options.ifMatch !== String(revision) : options.allowOverwrite !== false) {
+        throw new BlobPreconditionFailedError();
+      }
+      payload = next;
+      revision++;
+    },
+  });
+  const from = id => reserve({ 'x-vercel-forwarded-for': `192.0.2.${id}` });
+  for (let count = 0; count < 9; count++) assert.equal(await from(1), 'accepted');
+  assert.deepEqual((await Promise.all([from(1), from(1)])).sort(), ['accepted', 'visitor']);
+  for (let id = 2; id <= 4; id++) {
+    for (let count = 0; count < 10; count++) assert.equal(await from(id), 'accepted');
+  }
+  for (let count = 0; count < 9; count++) assert.equal(await from(5), 'accepted');
+  assert.deepEqual((await Promise.all([from(5), from(6)])).sort(), ['accepted', 'daily']);
+  assert.equal(JSON.parse(payload).total, 50);
+  assert.equal(payload.includes('192.0.2.'), false);
+  assert.equal(await from(7), 'daily');
+  now = new Date('2026-12-02T21:00:00Z');
+  assert.equal(await from(1), 'accepted');
+  assert.equal(JSON.parse(payload).day, '2026-12-03');
+  assert.equal(JSON.parse(payload).total, 1);
+  await assert.rejects(() => reserve({ 'x-forwarded-for': '192.0.2.1' }), /Missing Vercel visitor address/);
 });
 
 test('single-record API uses Sol medium and streams only public answer events', async () => {

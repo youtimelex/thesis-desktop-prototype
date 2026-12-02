@@ -1,10 +1,13 @@
 import { assistantApi } from '../../server/assistant-api.mjs';
+import { createDailyQuota } from '../../server/assistant-quota.mjs';
+
+const token = process.env.BLOB_READ_WRITE_TOKEN;
 
 const handle = assistantApi({
   live: true,
   remote: true,
   apiKey: process.env.OPENAI_API_KEY,
-  accessCode: process.env.THESIS_ASSISTANT_ACCESS_CODE,
+  reserveQuota: token ? createDailyQuota({ token }) : undefined,
   reportError: entry => console.error(JSON.stringify(entry)),
 });
 

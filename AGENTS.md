@@ -51,8 +51,8 @@ Keep code, applicable tests and documentation consistent when an accepted rule c
 ## Implementation boundary
 
 SSO, Thesis API, recording capture, upload, conference agent, server authorization
-and synchronization are simulated or absent. The opt-in Assistant API runs on
-local Vite and on Vercel for the Layero preview. It supports dictation and OpenAI
+and synchronization are simulated or absent. The Assistant API runs on local Vite when enabled and on Vercel for the public
+Layero preview with daily request limits. It supports dictation and OpenAI
 answers on both Assistant surfaces. The record
 Assistant uses its own recording and the global Assistant uses its selected scope.
 See [Assistant API](docs/assistant-api-plan.md) for scope and configuration.

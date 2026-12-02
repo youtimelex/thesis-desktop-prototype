@@ -9,7 +9,7 @@ const api = '/api/thesis-assistant';
 const publishedApi = `https://thesis-desktop-demo.vercel.app${api}`;
 export const liveModel = 'GPT-6.2 Sol';
 type ReplyEvent = Extract<Action, { type: 'api-reply' }>['event'];
-export type AssistantConnection = { base: string; code?: string };
+export type AssistantConnection = { base: string };
 
 function apiBase() {
   if (new URLSearchParams(location.search).get('preview') !== '1') return;
@@ -17,9 +17,9 @@ function apiBase() {
   if (location.origin === config.publishedOrigin) return publishedApi;
 }
 
-async function apiStatus({ base, code }: AssistantConnection, signal: AbortSignal) {
+async function apiStatus({ base }: AssistantConnection, signal: AbortSignal) {
   const response = await fetch(`${base}/status`, {
-    credentials: 'omit', headers: code ? { Authorization: `Bearer ${code}` } : undefined, signal,
+    credentials: 'omit', signal,
   });
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('Сервис Ассистента недоступен. Попробуйте ещё раз.');
@@ -29,37 +29,24 @@ async function apiStatus({ base, code }: AssistantConnection, signal: AbortSigna
 
 export function useAssistantApi() {
   const [connection, setConnection] = useState<AssistantConnection>();
-  const [accessRequired, setAccessRequired] = useState(false);
   useEffect(() => {
     const base = apiBase();
     if (!base) return;
     const controller = new AbortController();
     void apiStatus({ base }, controller.signal).then(status => {
       if (controller.signal.aborted) return;
-      setAccessRequired(base === publishedApi && status.accessRequired === true);
-      if (base === api && status.live === true) setConnection({ base });
+      if (status.live === true) setConnection({ base });
     }).catch(() => { /* Static builds and ordinary previews use demo data. */ });
     return () => controller.abort();
   }, []);
 
-  async function grantAccess(code: string, signal: AbortSignal) {
-    if (apiBase() !== publishedApi) return;
-    if (!/^[!-~]{24,256}$/.test(code)) throw new Error('Проверьте код доступа.');
-    const candidate = { base: publishedApi, code };
-    const status = await apiStatus(candidate, signal);
-    signal.throwIfAborted();
-    if (status.accessRequired !== true) throw new Error('Сервис Ассистента недоступен. Попробуйте ещё раз.');
-    if (status.live !== true) throw new Error('Код доступа не подошёл.');
-    setConnection(candidate);
-  }
-
-  return { connection, canConnect: accessRequired && !connection, grantAccess };
+  return { connection };
 }
 
-async function post({ base, code }: AssistantConnection, action: string, body: string | Blob, contentType: string, signal: AbortSignal) {
+async function post({ base }: AssistantConnection, action: string, body: string | Blob, contentType: string, signal: AbortSignal) {
   const response = await fetch(`${base}/${action}`, {
     method: 'POST', credentials: 'omit', body, signal,
-    headers: { 'Content-Type': contentType, ...(code ? { Authorization: `Bearer ${code}` } : {}) },
+    headers: { 'Content-Type': contentType },
   });
   if (!response.ok) {
     const result = await response.json().catch(() => null);

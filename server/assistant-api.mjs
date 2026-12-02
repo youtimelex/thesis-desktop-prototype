@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import config from '../src/assistantApiConfig.json' with { type: 'json' };
 import { knownOpenAIErrorCode, openAIFailureCause, readOpenAIErrorCode, writeOpenAIError } from './openai-error-log.mjs';
 
@@ -109,12 +109,28 @@ async function* responseEvents(body) {
   }
 }
 
-const hashCode = value => createHash('sha256').update(value).digest();
-
-export function assistantApi({ live, apiKey, remote = false, accessCode, send = fetch, reportError = writeOpenAIError }) {
+export function assistantApi({ live, apiKey, remote = false, reserveQuota, send = fetch, reportError = writeOpenAIError }) {
   const active = new Set();
-  const accessHash = remote && typeof accessCode === 'string' && /^[!-~]{24,256}$/.test(accessCode)
-    ? hashCode(`Bearer ${accessCode}`) : null;
+
+  async function checkQuota(req, signal, diagnostic) {
+    if (!remote) return;
+    let result;
+    try {
+      result = await reserveQuota(req.headers, signal);
+      signal.throwIfAborted();
+      if (result === 'accepted') return;
+      if (result !== 'visitor' && result !== 'daily') throw new Error('Unexpected quota result');
+    } catch (error) {
+      if (signal.aborted) throw error;
+      reportError({
+        time: new Date().toISOString(), event: 'thesis.assistant.quota_error',
+        ...diagnostic, stage: 'daily_quota', reason: 'quota_unavailable', httpStatus: 503,
+      });
+      throw new ApiError(503, 'Лимит запросов временно недоступен. Попробуйте позже.');
+    }
+    const limit = result === 'visitor' ? 'Достигнут дневной лимит для вашего IP.' : 'Достигнут общий дневной лимит прототипа.';
+    throw new ApiError(429, `${limit} Новые запросы будут доступны после полуночи по Москве.`);
+  }
 
   async function provider(path, body, signal, diagnostic) {
     diagnostic.stage = 'openai_request';
@@ -148,24 +164,20 @@ export function assistantApi({ live, apiKey, remote = false, accessCode, send = 
       res.setHeader('Access-Control-Allow-Origin', publishedOrigin);
       if (req.method === 'OPTIONS' && ['status', 'answer', 'transcribe'].includes(action)) {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
         res.writeHead(204);
         return res.end();
       }
     } else if (req.headers.host !== '127.0.0.1:4192' || req.socket.remoteAddress !== '127.0.0.1'
         || req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'API доступен локальному прототипу.' });
-    const authorization = req.headers.authorization;
-    const authorized = accessHash && typeof authorization === 'string' && authorization.length <= 263
-      && timingSafeEqual(hashCode(authorization), accessHash);
-    const configured = live && Boolean(apiKey) && (!remote || Boolean(accessHash));
+    const configured = live && Boolean(apiKey) && (!remote || typeof reserveQuota === 'function');
     if (action === 'status' && req.method === 'GET') {
-      return json(res, 200, remote ? { live: configured && Boolean(authorized), accessRequired: configured } : { live, configured });
+      return json(res, 200, remote ? { live: configured } : { live, configured });
     }
     if (!['answer', 'transcribe'].includes(action) || req.method !== 'POST') return json(res, 404, { error: 'Действие не найдено.' });
     if (!remote && requestOrigin !== origin) return json(res, 403, { error: 'Запрос должен идти из локального прототипа.' });
-    if (!configured) return json(res, 503, { error: 'API Ассистента не настроен. Проверьте ключ на сервере.' });
-    if (remote && !authorized) return json(res, 401, { error: 'Для подключения модели нужен действующий код доступа.' });
-    if (active.has(action)) return json(res, 429, { error: 'Дождитесь завершения предыдущего запроса.' });
+    if (!configured) return json(res, 503, { error: 'Сервис Ассистента недоступен.' });
+    if (!remote && active.has(action)) return json(res, 429, { error: 'Дождитесь завершения предыдущего запроса.' });
 
     const diagnostic = { requestId: randomUUID(), operation: action };
     const started = performance.now();
@@ -177,7 +189,7 @@ export function assistantApi({ live, apiKey, remote = false, accessCode, send = 
     const onTimeout = () => { if (!req.complete) req.destroy(); };
     res.on('close', close);
     timeout.addEventListener('abort', onTimeout, { once: true });
-    active.add(action);
+    if (!remote) active.add(action);
     try {
       const contentType = req.headers['content-type']?.split(';')[0];
       if (action === 'transcribe') {
@@ -185,6 +197,7 @@ export function assistantApi({ live, apiKey, remote = false, accessCode, send = 
         if (!extension) throw new ApiError(415, 'Формат записи не поддерживается.');
         const audio = await readBody(req, 2_000_000);
         if (!audio.length) throw new ApiError(400, 'Запись пуста.');
+        await checkQuota(req, signal, diagnostic);
         const form = new FormData();
         form.set('model', 'gpt-transcribe');
         form.append('languages[]', 'ru');
@@ -201,6 +214,7 @@ export function assistantApi({ live, apiKey, remote = false, accessCode, send = 
 
       if (contentType !== 'application/json') throw new ApiError(415, 'Ожидался запрос в формате JSON.');
       const { recordIds, ...input } = answerInput(await readBody(req, 700_000));
+      await checkQuota(req, signal, diagnostic);
       const multipleSources = recordIds.length > 1;
       const result = await provider('responses', JSON.stringify({
         model: 'gpt-6.2-sol',
@@ -278,7 +292,7 @@ export function assistantApi({ live, apiKey, remote = false, accessCode, send = 
       res.off('close', close);
       timeout.removeEventListener('abort', onTimeout);
       controller.abort();
-      active.delete(action);
+      if (!remote) active.delete(action);
     }
   };
 }
