@@ -109,7 +109,27 @@ export function RecorderPage({ id }: { id: string }) {
   return <div className="page-scroll"><div className="recorder-layout" data-testid="recorder-page"><h1 className="sr-only">Диктофон</h1>
     <div className="recorder-card"><div className={`recording-status${draft.paused ? ' is-paused' : ''}`}><i />{draft.paused ? 'Запись на паузе' : 'Идёт запись'}</div><div className="recorder-signal"><Signal large paused={draft.paused} /></div><div className="recorder-time">{formatTime(draft.seconds)}</div><p className="recorder-caption">Демонстрация · звук не записывается</p>
       <FieldGroup className="recorder-fields creation-form-fields"><Field label="Название записи"><Input data-vini-input="true" aria-label="Название записи" value={draft.title} onChange={e => dispatch({ type: 'update-draft', id, patch: { title: e.target.value } })} maxLength={120} /></Field><AreaPicker value={draft.areaId} destinationServer={draft.server} local showAudience={false} onChange={areaId => dispatch({ type: 'update-draft', id, patch: { areaId, folderId: null, server: state.server!.address } })} /><Field label="Папка после отправки" hint={!areaReady ? "Выберите доступное пространство." : folderMissing ? "Выберите доступную папку или корень." : undefined}><Select label="Папка после отправки" disabled={!areaReady} value={folderMissing ? '__unavailable' : draft.folderId ?? 'root'} options={[...(folderMissing ? [{ value: '__unavailable', label: 'Папка недоступна', disabled: true }] : []), { value: 'root', label: rootLabel }, ...folders.map(f => ({ value: f.id, label: f.name }))]} onChange={folderId => dispatch({ type: 'update-draft', id, patch: { folderId: folderId === 'root' ? null : folderId } })} /></Field></FieldGroup>
-      <div className="recorder-controls recorder-controls--dictaphone"><div className="recorder-control-stack"><VButton type="button" variant="secondary" size="700" aria-label="Заново" startIcon={<Icon name="rewind" size={24}/>} onClick={() => draft.seconds ? setRestart(true) : restartRecording()}/><span>Заново</span></div><div className="recorder-control-stack"><TooltipProvider><Tooltip><TooltipTrigger render={<VButton type="button" variant="secondary" size="700" aria-label={draft.paused ? 'Продолжить' : 'Пауза'} startIcon={<Icon name={draft.paused ? 'play' : 'pause'} size={24} weight="fill"/>} onClick={() => dispatch({ type: 'update-draft', id, patch: { paused: !draft.paused } })}/>} /><TooltipContent>При выходе можно сохранить черновик и продолжить позже.</TooltipContent></Tooltip></TooltipProvider><span>{draft.paused ? 'Продолжить' : 'Пауза'}</span></div><div className="recorder-control-stack"><VButton type="button" variant="primary" color="error" size="700" aria-label="Завершить" startIcon={<Icon name="stop" size={24} weight="fill"/>} data-testid="finish-recording" onClick={finish}/><span>Завершить</span></div></div>
+      <div className="recorder-controls recorder-controls--dictaphone">
+        <div className="recorder-control-stack">
+          <VButton type="button" className="recorder-control-round" variant="secondary" size="700" aria-label="Заново"
+            startIcon={<Icon name="rewind" size={24}/>} onClick={() => draft.seconds ? setRestart(true) : restartRecording()}/>
+          <span>Заново</span>
+        </div>
+        <div className="recorder-control-stack">
+          <TooltipProvider><Tooltip>
+            <TooltipTrigger render={<VButton type="button" className="recorder-control-round" variant="secondary" size="700"
+              aria-label={draft.paused ? 'Продолжить' : 'Пауза'} startIcon={<Icon name={draft.paused ? 'play' : 'pause'} size={24} weight="fill"/>}
+              onClick={() => dispatch({ type: 'update-draft', id, patch: { paused: !draft.paused } })}/>} />
+            <TooltipContent>При выходе можно сохранить черновик и продолжить позже.</TooltipContent>
+          </Tooltip></TooltipProvider>
+          <span>{draft.paused ? 'Продолжить' : 'Пауза'}</span>
+        </div>
+        <div className="recorder-control-stack">
+          <VButton type="button" className="recorder-control-round" variant="primary" color="error" size="700" aria-label="Завершить"
+            startIcon={<Icon name="stop" size={24} weight="fill"/>} data-testid="finish-recording" onClick={finish}/>
+          <span>Завершить</span>
+        </div>
+      </div>
     </div>
     <Confirm open={restart} onClose={() => setRestart(false)} title="Начать запись заново?" description={`Текущий фрагмент ${formatTime(draft.seconds)} будет удалён. Название и место отправки сохранятся. ${draft.paused ? 'Пока вы выбираете действие, запись остаётся на паузе.' : 'Пока вы выбираете действие, запись продолжается.'}`} target={draft.title} danger confirm="Начать заново" onConfirm={restartRecording} />
   </div></div>;

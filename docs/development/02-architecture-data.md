@@ -14,7 +14,7 @@
 ## 1. Как запускается приложение
 
 Стек зафиксирован в [package.json](../../package.json): React 18.3.1,
-TypeScript, Vite, VINi `0.1.0-alpha.14`, `react-markdown` и `remark-gfm`.
+TypeScript, Vite, VINi `0.1.0-alpha.21`, `react-markdown` и `remark-gfm`.
 `npm run build` сначала проверяет типы через `tsc --noEmit`, затем собирает
 статические файлы Vite. Сервер и порт задаются в
 [vite.config.ts](../../vite.config.ts).

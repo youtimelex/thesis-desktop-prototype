@@ -350,8 +350,6 @@ button.material-link:hover { background: var(--main-surface); }
 .record-chat-heading strong, .record-chat-heading small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .record-chat-heading strong { font-size: 12px; line-height: 19px; }
 .record-chat-heading small { color: var(--main-foreground-ghost); font-size: 10px; line-height: 16px; }
-.assistant-layout--record .conversation-inner { padding-top: 22px; }
-.assistant-layout--record .composer-area { padding-top: 8px; }
 .assistant-layout--record .composer-hint { margin-top: 6px; font-size: 10px; }
 .dialog-history > header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; height: 75px; padding: 0 17px 0 22px; }
 .dialog-history h2 { margin: 0; font-size: 14px; line-height: 22px; }
@@ -373,20 +371,18 @@ button.material-link:hover { background: var(--main-surface); }
 .history-empty { display: flex; flex-direction: column; align-items: center; padding: 65px 20px; text-align: center; color: var(--main-foreground-ghost); }
 .history-empty p { font-size: 13px; margin: 16px 0 7px; }
 .history-empty small { color: var(--main-foreground-disable); font-size: 11px; line-height: 19px; }
-.conversation-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .conversation-heading { display: flex; align-items: center; gap: 10px; flex-shrink: 0; min-height: 75px; padding: 17px 32px; border-bottom: 1px solid var(--main-border); }
 .conversation-heading > div { flex: 1; min-width: 0; }
 .conversation-heading > div > span { display: block; color: var(--main-foreground-ghost); font-size: 10px; line-height: 15px; margin-bottom: 2px; }
 .conversation-heading h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; line-height: 23px; letter-spacing: 0; font-weight: 500; }
 .conversation-no-selection { display: flex; flex: 1; align-items: center; justify-content: center; }
-.conversation-scroll-area { min-height: 0; flex: 1; }
-.conversation-inner { width: 100%; max-width: 805px; padding: 32px 35px 20px; margin: 0 auto; }
 .conversation-panel[data-chat-state="opening"] > .conversation-scroll-area { flex: 0 1 auto; margin-block-start: auto; }
+.conversation-panel[data-chat-state="opening"] > [data-slot="chat-composer"] { margin-block-end: auto; }
 .conversation-panel[data-chat-state="opening"] .conversation-inner { padding-block: var(--vini-base-spacing-500) 0; }
 .assistant-welcome { text-align: center; }
 .assistant-welcome h2 { margin-bottom: var(--vini-base-spacing-250); }
 .assistant-welcome > p { margin: 0; color: var(--vini-theme-main-foreground-secondary); }
-.assistant-starters { container: assistant-prompts / inline-size; width: min(100%, 805px); padding: 0 35px var(--vini-base-spacing-500); margin: 0 auto auto; }
+.assistant-starters { container: assistant-prompts / inline-size; width: min(100%, 805px); padding-inline: 35px; margin-inline: auto; margin-block-start: var(--vini-base-spacing-500); }
 .suggested-questions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--vini-base-spacing-300); max-width: 620px; margin: 0 auto; }
 /* Either assistant can narrow independently of the window when side panels open. */
 @container assistant-prompts (max-width: 560px) {
@@ -398,17 +394,9 @@ button.material-link:hover { background: var(--main-surface); }
 .answer-avatar { display: grid; place-items: center; flex-shrink: 0; width: 29px; height: 29px; border-radius: 8px; background: var(--acc-surface); color: var(--acc-foreground-secondary); }
 .answer-content { flex: 1; min-width: 0; }
 .answer-label { color: var(--main-foreground-ghost); font-size: 11px; line-height: 20px; margin: 3px 0 12px; }
-.answer-content .markdown { font-size: inherit; line-height: inherit; }
-.answer-content .markdown h2 { font-size: var(--vini-typography-font-size-600); }
-.answer-content .markdown li { margin-bottom: 7px; }
-.answer-content .markdown > p:last-child { margin-bottom: 0; }
 .answer-notices { display: flex; flex-wrap: wrap; gap: 6px; }
 .answer-notices:empty { display: none; }
 .answer-notices > span { margin-bottom: 12px; padding: 3px 7px; border-radius: 4px; background: var(--warning-surface); color: var(--warning-foreground); font-size: 10px; }
-.answer-action-row { flex-wrap: wrap; }
-.answer-source-inline { display: inline-flex; min-inline-size: 0; max-inline-size: 100%; }
-.answer-source-disclosure { min-inline-size: 0; max-inline-size: 100%; }
-.answer-source-list { list-style: none; margin: 0; padding: 0; }
 .answer-source-item { min-inline-size: 0; max-inline-size: 100%; }
 .answer-source-copy { display: flex; align-items: baseline; gap: var(--vini-base-spacing-300); }
 .answer-source-title { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -418,7 +406,6 @@ button.material-link:hover { background: var(--main-surface); }
 .answer-error { padding: 13px 16px; border: 1px solid var(--main-border); border-radius: 10px; color: var(--warning-foreground); font-size: 13px; }
 .answer-error > p { margin-bottom: 7px; }
 .answer-error > small { display: block; margin-top: 5px; color: var(--main-foreground-secondary); font-size: 11px; line-height: 18px; }
-.composer-area { flex-shrink: 0; padding: 13px 32px 20px; }
 .assistant-composer { max-width: 735px; margin: 0 auto; }
 .composer-hint { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 735px; margin: 10px auto 0; font-size: 9px; line-height: 16px; color: var(--main-foreground-disable); }
 
@@ -442,6 +429,7 @@ button.material-link:hover { background: var(--main-surface); }
 .recorder-fields { width: 100%; max-width: 440px; margin-top: 30px; }
 .recorder-controls { display: grid; grid-template-columns: repeat(3, 90px); gap: 42px; margin-top: 32px; }
 .recorder-controls.recorder-controls--dictaphone { grid-template-columns: repeat(3, var(--vini-component-button-height-700)); gap: var(--vini-base-spacing-500); }
+.recorder-controls .recorder-control-round { border-radius: var(--vini-base-border-radius-full); }
 .recorder-control-stack { display: flex; flex-direction: column; align-items: center; gap: 11px; font-size: 11px; line-height: 16px; color: var(--main-foreground-secondary); }
 .recorder-controls--dictaphone .recorder-control-stack > span { font-size: 10px; line-height: 14px; white-space: nowrap; }
 .recorder-control { display: flex; flex-direction: column; align-items: center; gap: 11px; font-size: 11px; line-height: 16px; color: var(--main-foreground-secondary); }
@@ -639,8 +627,6 @@ button.material-link:hover { background: var(--main-surface); }
   .material-link strong { font-size: 12px; }
   .settings-layout { gap: 24px; grid-template-columns: 165px minmax(0, 1fr); }
   .version-label { margin-left: 190px; }
-  .conversation-inner { padding-inline: 25px; }
-  .composer-area { padding-inline: 24px; }
 }
 @media (max-width: 850px) {
   :root { --sidebar-width: 76px; --secondary-pane-width: 205px; }
@@ -680,7 +666,6 @@ button.material-link:hover { background: var(--main-surface); }
   .settings-navigation > button { flex: 1; white-space: nowrap; }
   .version-label { margin-left: 0; }
   .conversation-heading { padding-inline: 20px; }
-  .conversation-inner { padding-inline: 20px; }
   .suggested-questions { grid-template-columns: 1fr; }
   .assistant-starters { padding-inline: 18px; }
   .player-dock { grid-template-columns: 135px minmax(150px, 1fr) 75px; gap: 13px; padding-inline: 20px; }
@@ -719,8 +704,6 @@ button.material-link:hover { background: var(--main-surface); }
   .assistant-layout { grid-template-columns: 1fr; }
   .dialog-history { display: none; }
   .conversation-heading { padding-inline: 18px; }
-  .conversation-inner { padding-inline: 18px; }
-  .composer-area { padding-inline: 18px; }
   .player-dock { grid-template-columns: minmax(0, 1fr) 55px; gap: 12px; padding-inline: 15px; }
   .player-identity { display: none; }
   .player-options > .icon-button { display: none; }
@@ -868,9 +851,6 @@ button.record-location-action:hover { background: var(--main-surface); }
   .library-panel-header { padding-inline: 10px; }
   .detail-pane .record-inner { padding-inline: 16px; }
   .detail-pane .record-material-tab strong { font-size: 11px; }
-}
-@media (max-height: 800px) {
-  .detail-pane .assistant-layout--record .conversation-inner { padding-top: 8px; padding-bottom: 8px; }
 }
 
 /* View-based navigation: wide list first; optional split, full record by default. */

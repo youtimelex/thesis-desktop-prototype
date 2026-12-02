@@ -138,7 +138,7 @@ button.atlas-brand:focus-visible{outline:2px solid var(--acc-focus);outline-offs
 /* Shared page gutters and rhythm; responsive rows retain their content height. */
 .dashboard-shell {--page-gutter:28px;--section-gap:24px;}
 .dashboard-shell .section-header {padding:24px var(--page-gutter) 16px;}
-.dashboard-shell .home-workspace {max-width:none;padding:0 var(--page-gutter) 36px;gap:var(--section-gap);}
+.dashboard-shell .home-workspace {max-width:none;padding:0 var(--page-gutter);gap:var(--section-gap);}
 .dashboard-shell .home-workspace>.section-header {margin-inline:calc(-1 * var(--page-gutter));border-bottom:0;}
 .dashboard-shell .spaces-page>.page-inner {max-width:none;padding:0 var(--page-gutter) 36px;}
 .dashboard-shell .spaces-page .section-header {margin-inline:calc(-1 * var(--page-gutter));margin-bottom:var(--section-gap);}

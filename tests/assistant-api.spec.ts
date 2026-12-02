@@ -1,17 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { builtPreviewUrl, expect, test } from './chat-preview-test.ts';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: true, configured: true } }));
 });
 
-test('published preview connects both Assistants without an access code and after reload', async ({ page, baseURL }) => {
+test('published preview connects both Assistants without an access code and after reload', async ({ page }) => {
   const frontend = 'https://thesis-desktop-demo.layero.app';
   const backend = 'https://thesis-desktop-demo.vercel.app/api/thesis-assistant';
   const cors = { 'access-control-allow-origin': frontend, 'access-control-allow-headers': 'content-type' };
   const sent: { question: string; sources: { recordId: string }[] }[] = [];
   await page.route(`${frontend}/**`, async route => {
-    const { pathname, search } = new URL(route.request().url());
-    await route.fulfill({ response: await route.fetch({ url: `${baseURL}${pathname}${search}` }) });
+    await route.fulfill({ response: await route.fetch({ url: builtPreviewUrl(route.request().url()) }) });
   });
   await page.route(`${backend}/**`, route => {
     const request = route.request();

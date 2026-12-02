@@ -440,7 +440,7 @@ for (const [surface, path, name] of [
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`/?preview=1#${path}`);
     const switcher = page.getByRole('button', { name });
-    const popup = page.locator('.assistant-dialog-menu');
+    const popup = page.locator('[data-chat-history]');
     await switcher.focus();
     await page.keyboard.press('ArrowDown');
     await expect(switcher).toHaveAttribute('aria-expanded', 'true');
@@ -461,7 +461,7 @@ test('the content conversation switcher preserves drafts and list navigation his
   await page.goto('/?preview=1#/assistant');
   await page.getByRole('button', { name: 'Открыть диалог: Что решили на проектном комитете?' }).click();
   const toolbar = page.locator('.unified-window-toolbar');
-  const header = page.locator('.assistant-conversation-header');
+  const header = page.locator('[data-slot="chat-header"]');
   const switcher = header.getByRole('button', { name: /^История диалогов:/ });
   await expect(switcher).toBeVisible();
   await expect(page.getByRole('button', { name: /^История диалогов:/ })).toHaveCount(1);
@@ -513,7 +513,7 @@ test('the content conversation switcher preserves drafts and list navigation his
 test('a new conversation returns to all dialogs and reopens its draft from the content header', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 850 });
   await page.goto('/?preview=1#/assistant/dialog-decisions');
-  const switcher = page.locator('.assistant-conversation-header').getByRole('button', { name: /^История диалогов:/ });
+  const switcher = page.locator('[data-slot="chat-header"]').getByRole('button', { name: /^История диалогов:/ });
   await switcher.click();
   await page.getByRole('menuitem', { name: 'Новый диалог', exact: true }).click();
   await expect(page).not.toHaveURL(/dialog-decisions/);
@@ -530,7 +530,7 @@ test('a new conversation returns to all dialogs and reopens its draft from the c
   await expect(page).toHaveURL(/#\/assistant$/);
   await expect(page.getByRole('heading', { name: 'Ассистент', exact: true })).toBeVisible();
   await expect(page.locator('.assistant-window-toolbar')).toHaveCount(0);
-  await expect(page.locator('.assistant-conversation-header')).toHaveCount(0);
+  await expect(page.locator('[data-slot="chat-header"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Открыть диалог: Что решили на проектном комитете?' })).toBeVisible();
   await page.getByRole('button', { name: 'Открыть диалог: Черновик нового разговора' }).click();
   await expect(page).toHaveURL(createdUrl);
@@ -550,7 +550,7 @@ test('scoped assistant lists, conversations and new dialogs keep one Assistant b
     await expect(breadcrumb).toHaveText('Ассистент');
     await expect(breadcrumb.locator('[data-slot="breadcrumb-item"]')).toHaveCount(1);
   }
-  await page.locator('.assistant-conversation-header').getByRole('button', { name: /^История диалогов:/ }).click();
+  await page.locator('[data-slot="chat-header"]').getByRole('button', { name: /^История диалогов:/ }).click();
   await page.getByRole('menuitem', { name: 'Новый диалог', exact: true }).click();
   await expect(page).toHaveURL(/#\/spaces\/project\/assistant\/[^?]+\?area=project&folder=project-planning$/);
   await expect(breadcrumb).toHaveText('Ассистент');

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const appRelative=".";
 const req=createRequire(path.join(project,appRelative,'package.json'));
-const expected={"version":"0.1.0-alpha.20","ui":"@vini-ds/ui","tokens":"@vini-ds/tokens","agent":"@vini-ds/agent"};
+const expected={"version":"0.1.0-alpha.21","ui":"@vini-ds/ui","tokens":"@vini-ds/tokens","agent":"@vini-ds/agent"};
 const local={"ui":"@vini-ds/ui","tokens":"@vini-ds/tokens","agent":"@vini-ds/agent"};
 let agentRoot;
 for(const key of ['tokens','ui','agent']) { const entry=req.resolve(local[key]+(key==='agent'?'/mcp':'')); let dir=path.dirname(entry), meta; while(true){const file=path.join(dir,'package.json');if(existsSync(file)){meta=JSON.parse(readFileSync(file,'utf8'));if(meta.name&&meta.version)break;} const parent=path.dirname(dir);if(parent===dir)throw Error('VINi package metadata missing');dir=parent;} if(meta.name!==expected[key]||meta.version!==expected.version)throw Error('VINi installed package/agent versions differ; inspect the receipt and installed packages');if(key==='agent')agentRoot=realpathSync(dir);}

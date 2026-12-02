@@ -1,8 +1,8 @@
 import { PageHeader, PanelHeader } from './PageHeader.tsx';
 import { createPortal } from 'react-dom';
-import { Item, ItemMedia, ItemContent, ItemTitle, ItemDescription, Checkbox, Empty as VEmpty, EmptyHeader, EmptyDescription, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, InputGroupInput, Message, MessageGroup, MessageContent, MessageFooter, MessageHeader, Bubble, BubbleContent, Button as VButton, Alert, AlertTitle, AlertDescription, AlertAction, Marker, MarkerContent, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup, DropdownMenuLabel, Heading, Text, Collapsible, CollapsibleTrigger, CollapsibleContent } from '@vini-ds/ui';
-import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, InputGroup, PromptComposer, PromptComposerParameterLabel, InputGroupAddon, InputGroupButton, Input, Textarea, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, type PromptComposerProps } from '@vini-ds/ui';
-import { DropdownMenuRadioGroup, DropdownMenuRadioItem, ScrollArea } from '@vini-ds/ui';
+import { Item, ItemMedia, ItemContent, ItemTitle, ItemDescription, Checkbox, Empty as VEmpty, EmptyHeader, EmptyDescription, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, InputGroupInput, Message, MessageGroup, MessageContent, MessageHeader, Bubble, BubbleContent, Button as VButton, Alert, AlertTitle, AlertDescription, AlertAction, Heading, Text } from '@vini-ds/ui';
+import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, InputGroup, PromptComposerParameterLabel, InputGroupAddon, InputGroupButton, Input, Textarea, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, type PromptComposerProps } from '@vini-ds/ui';
+import { Chat, ChatComposer, ChatHistory, ChatMessages, ChatResponse, ChatSources } from '@vini-ds/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { assistantSkills, useAssistantDraftTools } from './AssistantDraftTools.tsx';
 import './record-history.css';
@@ -38,26 +38,15 @@ function AnswerFooter({ children, sources, restoreOpen, renderSource }: {
   restoreOpen: boolean;
   renderSource: (source: Snapshot) => ReactNode;
 }) {
-  const [open, setOpen] = useState(restoreOpen);
   const count = sources.length;
-  const multiple = count > 1;
   const plural = sourcePlural.select(count);
-  const footer = <MessageFooter className="answer-action-row">
-    {children}
-    {multiple ? <CollapsibleTrigger render={<VButton size="400" variant="pseudo" startIcon="source"
-      endIcon={open ? 'keyboard_arrow_up' : 'keyboard_arrow_down'} />}>
-      {count} {plural === 'one' ? 'источник' : plural === 'few' ? 'источника' : 'источников'}
-    </CollapsibleTrigger> : sources[0] && <span className="answer-sources answer-source-inline">{renderSource(sources[0])}</span>}
-  </MessageFooter>;
-  if (!multiple) return footer;
-  return <Collapsible open={open} onOpenChange={setOpen} className="answer-source-disclosure">
-    {footer}
-    <CollapsibleContent>
-      <ul className="answer-sources answer-source-list" role="list" aria-label="Источники ответа">
-        {sources.map(source => <li key={source.recordId}>{renderSource(source)}</li>)}
-      </ul>
-    </CollapsibleContent>
-  </Collapsible>;
+  return <ChatSources
+    actions={children}
+    items={sources.map(source => ({ id: source.recordId, content: renderSource(source) }))}
+    summaryLabel={`${count} ${plural === 'one' ? 'источник' : plural === 'few' ? 'источника' : 'источников'}`}
+    listLabel="Источники ответа"
+    defaultOpen={restoreOpen}
+  />;
 }
 
 /** One history control, with the owning surface supplying its scope and actions. */
@@ -70,46 +59,17 @@ function DialogHistoryMenu({ dialog, dialogs, onChoose, onNew, onAll, newDisable
   newDisabled?: boolean;
   record?: boolean;
 }) {
-  const label = dialog ? dialogTitle(dialog) : 'Диалог недоступен';
-  const menuLabel = record ? 'История диалогов по записи' : 'История диалогов';
-  const newDialogHintId = useId();
-
-  return <DropdownMenu modal={false}>
-    <TooltipProvider><Tooltip>
-      <TooltipTrigger render={<DropdownMenuTrigger render={<VButton size="500" variant="text"
-        className="assistant-dialog-trigger" endIcon="keyboard_arrow_down" aria-label={`${menuLabel}: ${label}`} />}>
-        {label}
-      </DropdownMenuTrigger>} />
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip></TooltipProvider>
-    <DropdownMenuContent className="assistant-dialog-menu" align={record ? 'end' : 'start'}>
-      <DropdownMenuGroup>
-        {onAll && <DropdownMenuItem onClick={onAll}><Icon name="list" size={18} />Все диалоги</DropdownMenuItem>}
-        <DropdownMenuItem disabled={newDisabled} onClick={onNew} aria-label="Новый диалог"
-          aria-describedby={newDisabled ? newDialogHintId : undefined}>
-          <Icon name="plus" size={18} />
-          <span>
-            Новый диалог
-            {newDisabled && <Text as="span" id={newDialogHintId} className="assistant-dialog-menu-hint"
-              token="desktop/caption/regular/400">Сначала начните текущий диалог</Text>}
-          </span>
-        </DropdownMenuItem>
-      </DropdownMenuGroup>
-      {dialogs.length > 0 && <>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>История диалогов</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={dialog?.id ?? ''} onValueChange={onChoose}>
-            {dialogs.map(d => <DropdownMenuRadioItem key={d.id} value={d.id} closeOnClick>
-              <span className="assistant-dialog-menu-title" title={dialogTitle(d)}>{dialogTitle(d)}</span>
-              <time className="assistant-dialog-menu-date vini-text-desktop-caption-regular-400"
-                dateTime={new Date(d.updatedAt).toISOString()}>{dayLabel(d.updatedAt)}</time>
-            </DropdownMenuRadioItem>)}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-      </>}
-    </DropdownMenuContent>
-  </DropdownMenu>;
+  return <ChatHistory
+    label={record ? 'История диалогов по записи' : 'История диалогов'}
+    title={dialog ? dialogTitle(dialog) : 'Диалог недоступен'}
+    items={dialogs.map(item => ({ id: item.id, title: dialogTitle(item),
+      date: { label: dayLabel(item.updatedAt), value: new Date(item.updatedAt).toISOString() } }))}
+    selectedId={dialog?.id}
+    onSelect={onChoose}
+    align={record ? 'end' : 'start'}
+    newDialog={{ label: 'Новый диалог', onSelect: onNew, disabledHint: newDisabled ? 'Сначала начните текущий диалог' : undefined }}
+    allDialogs={onAll ? { label: 'Все диалоги', onSelect: onAll } : undefined}
+  />;
 }
 
 function DialogActions({ dialog, active }: { dialog: AssistantDialog; active: boolean }) {
@@ -456,95 +416,8 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   };
 
   const unavailableMessage = embedded && invalid ? linkedRecord && !isOnServer(linkedRecord) ? 'Вопрос можно отправить после загрузки записи и появления текста.' : 'Для этой записи пока нет доступного текста.' : invalid && sourcesLocked ? `${invalid.replace(/\s*Измените (?:источники|выбор записей)\./, '')} Чтобы выбрать другие источники, начните новый диалог.` : invalid;
-  return <div className={`assistant-layout${embedded ? ' assistant-layout--record' : ''}`} data-testid={embedded ? 'record-assistant' : 'assistant-page'}>
-    {!embedded && !id && <section className="assistant-index" aria-label="История диалогов">
-      <PanelHeader><PageHeader title="Ассистент" actions={<VButton size="500" variant="secondary" startIcon={<Icon name="plus" size={18}/>} onClick={startContextDialog}>Новый диалог</VButton>}/>
-      <div className="assistant-index-search"><InputGroup><InputGroupAddon><Icon name="search" size={18}/></InputGroupAddon><InputGroupInput ref={dialogSearchRef} data-vini-input="true" showStartIcon={false} showEndIcon={false} aria-label="Поиск диалогов" placeholder="Найти диалог" value={query} onChange={e => setQuery(e.target.value)}/>{query && <InputGroupAddon align="inline-end"><InputGroupButton iconOnly aria-label="Очистить поиск диалогов" onClick={() => { setQuery(''); dialogSearchRef.current?.focus(); }}><Icon name="close" size={16}/></InputGroupButton></InputGroupAddon>}</InputGroup></div>
-      </PanelHeader>
-      {origin && <p className="assistant-origin-notice vini-text-desktop-caption-regular-400">Диалоги с источниками в этой области. Те же диалоги доступны в общей истории Ассистента.</p>}<div className="assistant-index-list">{matchingDialogs.map(d => {
-        const last = d.turns.at(-1); const preview = last ? (last.status === 'ready' && turnAccessible(state,last) ? last.answer : last.question) : '';
-        return <div className="assistant-index-row" key={d.id}><Item render={<button type="button"/>} className="assistant-index-open" onClick={() => openDialog(d.id)} aria-label={`Открыть диалог: ${dialogTitle(d)}`}><span className="assistant-index-icon"><Icon name="chat" size={24}/></span><ItemContent><ItemTitle>{dialogTitle(d)}</ItemTitle>{preview && <ItemDescription>{preview.replace(/[#*]/g,'')}</ItemDescription>}<small className="vini-text-desktop-caption-regular-400"><time dateTime={new Date(d.updatedAt).toISOString()}>{dayLabel(d.updatedAt)}</time> · {scopeLabel(state,d.scope)}{d.draft.trim() ? ' · Черновик' : ''}</small></ItemContent></Item><div className="assistant-index-actions"><DialogActions dialog={d} active={false}/></div></div>;
-      })}{!dialogs.length && <Empty icon="chat" title="Пока нет диалогов" description="Начните разговор по вашим записям."/>}{Boolean(dialogs.length) && !matchingDialogs.length && <Empty icon="search" title="Диалоги не найдены" description="Измените поисковый запрос."/>}</div>
-    </section>}
-    <section hidden={!embedded && !id} className="conversation-panel" data-chat-state={dialog && (turnCount ? 'active' : 'opening')}
-      aria-label={embedded ? `Ассистент по записи: ${linkedRecord?.title ?? "текущая запись"}` : "Диалог с Ассистентом"}>
-      {!embedded && id && <div className="assistant-conversation-header">
-        <DialogHistoryMenu dialog={dialog} dialogs={menuDialogs} onChoose={openDialog} onNew={startContextDialog} onAll={() => go({ page: 'assistant', listScope: null })}/>
-        <div className="assistant-conversation-actions">{dialog && <>{['record','meeting'].includes(returnTarget().page) && <IconButton icon="file" label="Вернуться к записи" onClick={back}/>}<DialogActions dialog={dialog} active /></>}</div>
-      </div>}
-      {sourceMismatch && <div className="assistant-origin-notice vini-text-desktop-caption-regular-400" role="status">Источники ответа отличаются от исходного пространства или папки. Область поиска указана в поле вопроса.</div>}
-
-      {!dialog ? <div className="conversation-no-selection"><Empty icon="chat" title={id ? 'Диалог недоступен' : 'Выберите диалог'} description={id ? 'Проверьте подключение к исходному серверу или начните новый разговор.' : 'Продолжите разговор из истории или начните новый.'}><Button icon="plus" onClick={startContextDialog}>Новый диалог</Button></Empty></div> : <>
-        <ScrollArea className="conversation-scroll-area" viewportProps={{
-          className: 'conversation-scroll',
-          ref: conversation,
-          role: 'region',
-          'aria-label': 'Сообщения диалога',
-          onScroll: ({ currentTarget, isTrusted }) => {
-            if (!isTrusted) return;
-            const { scrollTop, scrollHeight, clientHeight } = currentTarget;
-            followReply.current = scrollHeight - scrollTop - clientHeight <= 8;
-            saveDialogView(dialog.id, { scrollTop, anchorTurnId: undefined, anchorOffset: undefined, sourceRecordId: undefined });
-          },
-        }}><div className="conversation-inner" ref={conversationContent} role={dialog.turns.length ? 'list' : undefined} aria-label={dialog.turns.length ? 'История чата' : undefined}>
-          {!dialog.turns.length && <div className="assistant-welcome">
-            <Heading level={2} token="desktop/headline/regular/1000">Что нужно сделать?</Heading>
-            <Text as="p" token="desktop/body/regular/500">{embedded ? 'Задайте вопрос по этой записи.' : 'Задайте вопрос по своим записям.'}</Text>
-          </div>}
-          {dialog.turns.map((turn, i) => {
-            const sourcesAccessible = turn.snapshots.every(source => state.records.some(r => r.id === source.recordId && canRead(state, r)));
-            const liveRetryUnavailable = Boolean(turn.apiAttempt && !liveReplies);
-            const retryDisabled = offline || Boolean(pendingTurn) || !sourcesAccessible || liveRetryUnavailable;
-            const citedSources = turn.status === 'ready' ? usedSources(turn) : [];
-            const usesPinnedRecord = citedSources.length === 1 && citedSources[0].recordId === pinnedRecordId;
-            const footerSources = usesPinnedRecord && !sourceRevisionChanged(citedSources[0]) ? [] : citedSources;
-            return <MessageGroup className="assistant-turn" key={turn.id} data-turn-id={turn.id} role="listitem">
-              <Message align="end" className="assistant-message" aria-label="Ваш вопрос" role="group" ref={i === dialog.turns.length - 1 ? latestQuestion : undefined}>
-                <MessageContent>
-                  {turn.question && <Bubble variant="tinted" align="end"><BubbleContent className="assistant-question-text" data-testid="question-bubble">{turn.question}</BubbleContent></Bubble>}
-                  {Boolean(turn.attachments?.length) && <AttachmentGroup className="composer-sent-files" aria-label="Отправленные вложения">
-                    {turn.attachments?.map(file => <Attachment key={file.id} size="xs">
-                      <AttachmentMedia variant="icon"><Icon name="file" size={18} /></AttachmentMedia>
-                      <AttachmentContent><AttachmentTitle title={file.name}>{file.name}</AttachmentTitle></AttachmentContent>
-                    </Attachment>)}
-                  </AttachmentGroup>}
-                </MessageContent>
-              </Message>
-              <Message align="start" className="assistant-message" role="group" aria-label="Ответ Ассистента"><MessageContent className="answer-content">
-                <MessageHeader><Icon name="sparkle" size={16} />{turn.apiAttempt ? liveModel : demoModelName}</MessageHeader>
-                {!turnAccessible(state, turn) ? <Alert role="status"><Icon alert name="warning" size={19}/><AlertDescription>Источник недоступен. Ответ скрыт, пока доступ не восстановлен.</AlertDescription>{!embedded && <AlertAction><Button small variant="ghost" onClick={() => setSources(true)}>Посмотреть источники</Button></AlertAction>}</Alert> : <>
-                  {turn.status === 'pending' && !turn.answer && <Marker role="status"><MarkerContent shimmer>Готовим ответ…</MarkerContent></Marker>}
-                  {turn.status === 'ready' && <div className="answer-notices">{[...new Set(citedSources.map(s => s.notice).filter(Boolean))].map(n => <span key={n}>{n}</span>)}</div>}
-                  {turn.answer && <Bubble variant="ghost" align="start"><BubbleContent data-testid="assistant-answer"><Markdown>{turn.answer}</Markdown></BubbleContent></Bubble>}
-                  {(turn.status === 'stopped' || turn.status === 'error') && <Alert variant={turn.status === 'error' ? 'destructive' : 'default'} role={turn.status === 'error' ? 'alert' : 'status'}>
-                    {turn.status === 'error' && <>
-                      <span className="material-symbols-rounded" data-icon="alert" aria-hidden="true">error</span>
-                      <AlertTitle>Ошибка запроса</AlertTitle>
-                    </>}
-                    <AlertDescription>
-                      <p>{turn.status === 'stopped' ? 'Ответ остановлен. Вопрос и источники сохранены.' : sourcesLocked ? turn.error?.replace('Измените выбор записей.', 'Чтобы выбрать другие источники, начните новый диалог.') : turn.error}</p>
-                      {retryDisabled && <p>{offline ? 'Подключитесь к сети, чтобы повторить запрос.' : !sourcesAccessible ? 'Один из исходных материалов недоступен.' : liveRetryUnavailable ? 'Включите режим API для повтора.' : 'Дождитесь текущего ответа.'}</p>}
-                    </AlertDescription>
-                    <AlertAction>
-                      {turn.status === 'error' ? <VButton variant="primary" disabled={retryDisabled} onClick={() => {
-                        retry(turn);
-                        composer.current?.focus({ preventScroll: true });
-                      }}>Повторить запрос</VButton> : <Button small variant="ghost" icon="rewind" disabled={retryDisabled} onClick={() => retry(turn)}>Повторить запрос</Button>}
-                    </AlertAction>
-                  </Alert>}
-                  {(turn.status === 'ready' || (turn.status === 'stopped' && turn.answer)) && <AnswerFooter
-                    sources={footerSources} restoreOpen={dialogView(dialog.id)?.anchorTurnId === turn.id}
-                    renderSource={source => renderSource(turn, source, usesPinnedRecord)}>
-                    <VButton size="400" variant="pseudo" startIcon="content_copy" aria-label="Копировать ответ" onClick={() => { void copy(turn.answer); }} />
-                    {turn.status === 'ready' && <VButton size="400" variant="pseudo" startIcon="refresh" aria-label="Повторить ответ" disabled={retryDisabled}
-                      onClick={() => retry(turn)} />}
-                  </AnswerFooter>}
-                </>}
-              </MessageContent></Message>
-            </MessageGroup>;
-          })}
-        </div></ScrollArea>
-        <div className="composer-area">
+  const chatComposer = dialog ? <>
+        <div>
           {origin && <div className="composer-context">
             <VButton size="400" variant="text" startIcon={<Icon name="arrowLeft" size={16} />} disabled={!originAvailable} onClick={() => go({ page: originSearch ? 'search' : 'library', scope: origin })}>К исходному списку</VButton>
           </div>}
@@ -560,7 +433,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
               event.currentTarget.value = '';
               void addFiles(files);
             }} />
-            <PromptComposer
+            <ChatComposer
               ref={composer}
               label="Вопрос Ассистенту"
               placeholder="Запрос… /навыки, @записи"
@@ -654,8 +527,101 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
               }}>{prompt.title}</VButton>)}
           </div>
         </div>}
+  </> : undefined;
+  return <div className={`assistant-layout${embedded ? ' assistant-layout--record' : ''}`} data-testid={embedded ? 'record-assistant' : 'assistant-page'}>
+    {!embedded && !id && <section className="assistant-index" aria-label="История диалогов">
+      <PanelHeader><PageHeader title="Ассистент" actions={<VButton size="500" variant="secondary" startIcon={<Icon name="plus" size={18}/>} onClick={startContextDialog}>Новый диалог</VButton>}/>
+      <div className="assistant-index-search"><InputGroup><InputGroupAddon><Icon name="search" size={18}/></InputGroupAddon><InputGroupInput ref={dialogSearchRef} data-vini-input="true" showStartIcon={false} showEndIcon={false} aria-label="Поиск диалогов" placeholder="Найти диалог" value={query} onChange={e => setQuery(e.target.value)}/>{query && <InputGroupAddon align="inline-end"><InputGroupButton iconOnly aria-label="Очистить поиск диалогов" onClick={() => { setQuery(''); dialogSearchRef.current?.focus(); }}><Icon name="close" size={16}/></InputGroupButton></InputGroupAddon>}</InputGroup></div>
+      </PanelHeader>
+      {origin && <p className="assistant-origin-notice vini-text-desktop-caption-regular-400">Диалоги с источниками в этой области. Те же диалоги доступны в общей истории Ассистента.</p>}<div className="assistant-index-list">{matchingDialogs.map(d => {
+        const last = d.turns.at(-1); const preview = last ? (last.status === 'ready' && turnAccessible(state,last) ? last.answer : last.question) : '';
+        return <div className="assistant-index-row" key={d.id}><Item render={<button type="button"/>} className="assistant-index-open" onClick={() => openDialog(d.id)} aria-label={`Открыть диалог: ${dialogTitle(d)}`}><span className="assistant-index-icon"><Icon name="chat" size={24}/></span><ItemContent><ItemTitle>{dialogTitle(d)}</ItemTitle>{preview && <ItemDescription>{preview.replace(/[#*]/g,'')}</ItemDescription>}<small className="vini-text-desktop-caption-regular-400"><time dateTime={new Date(d.updatedAt).toISOString()}>{dayLabel(d.updatedAt)}</time> · {scopeLabel(state,d.scope)}{d.draft.trim() ? ' · Черновик' : ''}</small></ItemContent></Item><div className="assistant-index-actions"><DialogActions dialog={d} active={false}/></div></div>;
+      })}{!dialogs.length && <Empty icon="chat" title="Пока нет диалогов" description="Начните разговор по вашим записям."/>}{Boolean(dialogs.length) && !matchingDialogs.length && <Empty icon="search" title="Диалоги не найдены" description="Измените поисковый запрос."/>}</div>
+    </section>}
+    <Chat hidden={!embedded && !id} className="conversation-panel" data-chat-state={dialog && (turnCount ? 'active' : 'opening')}
+      aria-label={embedded ? `Ассистент по записи: ${linkedRecord?.title ?? "текущая запись"}` : "Диалог с Ассистентом"}
+      header={!embedded && id ? <>
+        <DialogHistoryMenu dialog={dialog} dialogs={menuDialogs} onChoose={openDialog} onNew={startContextDialog} onAll={() => go({ page: 'assistant', listScope: null })}/>
+        <div className="assistant-conversation-actions">{dialog && <>{['record','meeting'].includes(returnTarget().page) && <IconButton icon="file" label="Вернуться к записи" onClick={back}/>}<DialogActions dialog={dialog} active /></>}</div>
+      </> : undefined}
+      composer={chatComposer}>
+      {sourceMismatch && <div className="assistant-origin-notice vini-text-desktop-caption-regular-400" role="status">Источники ответа отличаются от исходного пространства или папки. Область поиска указана в поле вопроса.</div>}
+
+      {!dialog ? <div className="conversation-no-selection"><Empty icon="chat" title={id ? 'Диалог недоступен' : 'Выберите диалог'} description={id ? 'Проверьте подключение к исходному серверу или начните новый разговор.' : 'Продолжите разговор из истории или начните новый.'}><Button icon="plus" onClick={startContextDialog}>Новый диалог</Button></Empty></div> : <>
+        <ChatMessages className="conversation-scroll-area" viewportProps={{
+          className: 'conversation-scroll',
+          ref: conversation,
+          role: 'region',
+          'aria-label': 'Сообщения диалога',
+          onScroll: ({ currentTarget, isTrusted }) => {
+            if (!isTrusted) return;
+            const { scrollTop, scrollHeight, clientHeight } = currentTarget;
+            followReply.current = scrollHeight - scrollTop - clientHeight <= 8;
+            saveDialogView(dialog.id, { scrollTop, anchorTurnId: undefined, anchorOffset: undefined, sourceRecordId: undefined });
+          },
+        }} listProps={{ className: 'conversation-inner', ref: conversationContent, role: dialog.turns.length ? 'list' : undefined,
+          'aria-label': dialog.turns.length ? 'История чата' : undefined }}>
+          {!dialog.turns.length && <div className="assistant-welcome">
+            <Heading level={2} token="desktop/headline/regular/1000">Что нужно сделать?</Heading>
+            <Text as="p" token="desktop/body/regular/500">{embedded ? 'Задайте вопрос по этой записи.' : 'Задайте вопрос по своим записям.'}</Text>
+          </div>}
+          {dialog.turns.map((turn, i) => {
+            const sourcesAccessible = turn.snapshots.every(source => state.records.some(r => r.id === source.recordId && canRead(state, r)));
+            const liveRetryUnavailable = Boolean(turn.apiAttempt && !liveReplies);
+            const retryDisabled = offline || Boolean(pendingTurn) || !sourcesAccessible || liveRetryUnavailable;
+            const citedSources = turn.status === 'ready' ? usedSources(turn) : [];
+            const usesPinnedRecord = citedSources.length === 1 && citedSources[0].recordId === pinnedRecordId;
+            const footerSources = usesPinnedRecord && !sourceRevisionChanged(citedSources[0]) ? [] : citedSources;
+            return <MessageGroup className="assistant-turn" key={turn.id} data-turn-id={turn.id} role="listitem">
+              <Message align="end" className="assistant-message" aria-label="Ваш вопрос" role="group" ref={i === dialog.turns.length - 1 ? latestQuestion : undefined}>
+                <MessageContent>
+                  {turn.question && <Bubble variant="tinted" align="end"><BubbleContent className="assistant-question-text" data-testid="question-bubble">{turn.question}</BubbleContent></Bubble>}
+                  {Boolean(turn.attachments?.length) && <AttachmentGroup className="composer-sent-files" aria-label="Отправленные вложения">
+                    {turn.attachments?.map(file => <Attachment key={file.id} size="xs">
+                      <AttachmentMedia variant="icon"><Icon name="file" size={18} /></AttachmentMedia>
+                      <AttachmentContent><AttachmentTitle title={file.name}>{file.name}</AttachmentTitle></AttachmentContent>
+                    </Attachment>)}
+                  </AttachmentGroup>}
+                </MessageContent>
+              </Message>
+              <Message align="start" className="assistant-message" role="group" aria-label="Ответ Ассистента"><MessageContent className="answer-content">
+                <MessageHeader><Icon name="sparkle" size={16} />{turn.apiAttempt ? liveModel : demoModelName}</MessageHeader>
+                {!turnAccessible(state, turn) ? <Alert role="status"><Icon alert name="warning" size={19}/><AlertDescription>Источник недоступен. Ответ скрыт, пока доступ не восстановлен.</AlertDescription>{!embedded && <AlertAction><Button small variant="ghost" onClick={() => setSources(true)}>Посмотреть источники</Button></AlertAction>}</Alert> : <>
+
+                  {turn.status === 'ready' && <div className="answer-notices">{[...new Set(citedSources.map(s => s.notice).filter(Boolean))].map(n => <span key={n}>{n}</span>)}</div>}
+                  <ChatResponse testId="assistant-answer" waitingLabel={turn.status === 'pending' ? 'Готовим ответ…' : undefined}>
+                    {turn.answer ? <Markdown bare>{turn.answer}</Markdown> : null}
+                  </ChatResponse>
+                  {(turn.status === 'stopped' || turn.status === 'error') && <Alert variant={turn.status === 'error' ? 'destructive' : 'default'} role={turn.status === 'error' ? 'alert' : 'status'}>
+                    {turn.status === 'error' && <>
+                      <span className="material-symbols-rounded" data-icon="alert" aria-hidden="true">error</span>
+                      <AlertTitle>Ошибка запроса</AlertTitle>
+                    </>}
+                    <AlertDescription>
+                      <p>{turn.status === 'stopped' ? 'Ответ остановлен. Вопрос и источники сохранены.' : sourcesLocked ? turn.error?.replace('Измените выбор записей.', 'Чтобы выбрать другие источники, начните новый диалог.') : turn.error}</p>
+                      {retryDisabled && <p>{offline ? 'Подключитесь к сети, чтобы повторить запрос.' : !sourcesAccessible ? 'Один из исходных материалов недоступен.' : liveRetryUnavailable ? 'Включите режим API для повтора.' : 'Дождитесь текущего ответа.'}</p>}
+                    </AlertDescription>
+                    <AlertAction>
+                      {turn.status === 'error' ? <VButton variant="primary" disabled={retryDisabled} onClick={() => {
+                        retry(turn);
+                        composer.current?.focus({ preventScroll: true });
+                      }}>Повторить запрос</VButton> : <Button small variant="ghost" icon="rewind" disabled={retryDisabled} onClick={() => retry(turn)}>Повторить запрос</Button>}
+                    </AlertAction>
+                  </Alert>}
+                  {(turn.status === 'ready' || (turn.status === 'stopped' && turn.answer)) && <AnswerFooter
+                    sources={footerSources} restoreOpen={dialogView(dialog.id)?.anchorTurnId === turn.id}
+                    renderSource={source => renderSource(turn, source, usesPinnedRecord)}>
+                    <VButton size="400" variant="pseudo" startIcon="content_copy" aria-label="Копировать ответ" onClick={() => { void copy(turn.answer); }} />
+                    {turn.status === 'ready' && <VButton size="400" variant="pseudo" startIcon="refresh" aria-label="Повторить ответ" disabled={retryDisabled}
+                      onClick={() => retry(turn)} />}
+                  </AnswerFooter>}
+                </>}
+              </MessageContent></Message>
+            </MessageGroup>;
+          })}
+        </ChatMessages>
       </>}
-    </section>
+    </Chat>
     {dialog && <SourcePicker dialog={dialog} open={sources} onClose={() => setSources(false)}
       onOpenPinnedRecord={pinnedRecord ? () => openPinnedRecord(pinnedRecord) : undefined} />}
     <Modal open={copyText !== null} onClose={() => setCopyText(null)} title="Скопируйте текст" description="Буфер обмена недоступен. Выделите текст и скопируйте его вручную."><Textarea aria-label="Текст для копирования" readOnly rows={10} value={copyText ?? ''} onFocus={e => e.target.select()} /><div className="modal-actions"><Button onClick={() => setCopyText(null)}>Готово</Button></div></Modal>

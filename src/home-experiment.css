@@ -9,8 +9,8 @@
 @media(max-width:760px){.home-workspace{padding:18px;gap:24px;}.home-question .home-section-heading,.home-question form{flex-wrap:wrap;}.home-question form>:first-child{flex-basis:100%;}.home-task{flex-wrap:wrap;}}
 .home-upcoming,.home-schedule-surface { container-type:inline-size; }
 .home-schedule-surface {
-  padding:var(--vini-base-spacing-500);
-  background:var(--vini-theme-main-surface);
+  padding-block:var(--vini-base-spacing-200);
+  padding-inline:var(--vini-base-spacing-500);
   border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);
   border-radius:var(--vini-base-border-radius-500);
 }
@@ -27,10 +27,11 @@
   align-self:start;
   align-items:center;
   gap:var(--vini-base-spacing-400);
-  padding:var(--vini-base-spacing-300) var(--vini-base-spacing-700) var(--vini-base-spacing-300) var(--vini-base-spacing-300);
+  padding-block:var(--vini-base-spacing-300);
+  padding-inline:var(--vini-base-spacing-none);
   font-variant-numeric:tabular-nums;
 }
-.home-schedule-day-number { min-inline-size:2ch; }
+.home-schedule-day-number { min-inline-size:2ch;text-align:end; }
 .home-schedule-date[aria-current="date"] .home-schedule-day-number { color:var(--vini-theme-acc-foreground-primary); }
 .home-schedule-date-copy {
   display:grid;

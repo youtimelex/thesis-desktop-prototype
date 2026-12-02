@@ -6,7 +6,7 @@ import { selectOption as select } from './list-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date('2026-11-11T12:00:00Z') });
-  await page.goto('/');
+  await page.goto('/#/records');
   await expect(page.getByRole('heading', { name: 'Все записи', exact: true })).toBeVisible();
 });
 
@@ -33,7 +33,7 @@ test('one record conversation keeps its turns and draft across tabs, reload and 
   await expect(page.locator('.transcript-card')).toBeVisible(); await openAssistant(page);
   await expect(page.locator('.transcript-card')).toHaveCount(0); await expect(draft(page)).toHaveValue('Какие решения приняты?');
   await page.getByRole('button', { name: 'Отправить вопрос' }).click(); await page.clock.runFor(4000);
-  await expect(page.locator('.assistant-turn')).toContainText('Какие решения приняты?'); await expect(page.locator('.answer-sources button')).toHaveCount(1);
+  await expect(page.locator('.assistant-turn')).toContainText('Какие решения приняты?'); await expect(page.getByRole('button', { name: /^Открыть (?:резюме|транскрипцию) записи/ })).toHaveCount(1);
   await draft(page).fill('Неотправленное продолжение'); await tab(page, 'Сведения').click(); await expect(page.getByTestId('record-assistant')).toHaveCount(0);
   await openAssistant(page); await expect(draft(page)).toHaveValue('Неотправленное продолжение'); await expect(page.locator('.assistant-turn')).toHaveCount(1);
   await space(page, 'Личное').click(); await nav(page, 'Все записи').click(); await openRecord(page); await openAssistant(page);
@@ -44,7 +44,7 @@ test('one record conversation keeps its turns and draft across tabs, reload and 
   await expect(historyItem).toContainText('Запись · Проектный комитет'); await historyItem.locator('.history-item-open').click();
   await expect(page).toHaveURL(new RegExp(`/assistant/${id}$`)); await expect(draft(page)).toHaveValue('Неотправленное продолжение');
   await expect(page.locator('.composer-source-row')).toContainText('Контекст:'); await expect(page.getByRole('button', { name: 'Источники ответа: Проектный комитет' })).toBeVisible();
-  await draft(page).fill('Изменено в общей истории'); await page.locator('.answer-sources button').first().click();
+  await draft(page).fill('Изменено в общей истории'); await page.getByRole('button', { name: /^Открыть (?:резюме|транскрипцию) записи/ }).first().click();
   await expect(page.getByRole('button', { name: 'К диалогу', exact: true })).toBeVisible(); await openAssistant(page);
   await expect(draft(page)).toHaveValue('Изменено в общей истории'); await expect(page.locator('.assistant-turn')).toHaveCount(1);
   const data = await saved(page); expect(data.dialogs.filter(d => d.recordContextId === 'project-committee')).toHaveLength(1); expect(data.dialogs.find(d => d.recordContextId === 'project-committee')!.id).toBe(id);
@@ -82,7 +82,7 @@ test('an answer continues while the user switches tabs and can be stopped and re
   await expect(page.getByRole('button', { name: 'Остановить ответ' })).toBeVisible(); await page.getByRole('button', { name: 'Остановить ответ' }).click();
   await expect(page.getByText('Ответ остановлен. Вопрос и источники сохранены.')).toBeVisible(); await page.getByRole('button', { name: 'Повторить запрос' }).click();
   await tab(page, 'Резюме').click(); await page.clock.runFor(4000); await openAssistant(page);
-  await expect(page.locator('.assistant-turn')).toContainText('Какие решения приняты?'); await expect(page.locator('.answer-sources button')).toHaveCount(1);
+  await expect(page.locator('.assistant-turn')).toContainText('Какие решения приняты?'); await expect(page.getByRole('button', { name: /^Открыть (?:резюме|транскрипцию) записи/ })).toHaveCount(1);
   const linked = (await saved(page)).dialogs.find(d => d.recordContextId === 'project-committee')!; expect(linked.turns).toHaveLength(1); expect(linked.turns[0].status).toBe('ready');
 });
 
@@ -92,28 +92,30 @@ test('record composer is compact and supports multiline questions without changi
   const form = await chat.locator('.assistant-composer').boundingBox(); expect(form).not.toBeNull(); expect(form!.height).toBeLessThanOrEqual(65);
   await draft(page).fill('Первая строка'); await draft(page).press('Shift+Enter'); await page.keyboard.type('Вторая строка');
   await expect(draft(page)).toHaveValue('Первая строка\nВторая строка'); await draft(page).press('Enter'); await page.clock.runFor(4000);
-  await expect(page.locator('.question-bubble')).toHaveText('Первая строка\nВторая строка'); await expect(page.locator('.answer-sources button')).toHaveCount(1);
+  await expect(page.locator('.question-bubble')).toHaveText('Первая строка\nВторая строка'); await expect(page.getByRole('button', { name: /^Открыть (?:резюме|транскрипцию) записи/ })).toHaveCount(1);
   const turn = (await saved(page)).dialogs.find(d => d.recordContextId === 'project-committee')!.turns[0];
   expect(turn.snapshots.map(source => source.recordId)).toEqual(['project-committee']);
 });
 
 test('returning to the record Assistant with arrow keys keeps focus on its tab', async ({ page }) => {
   await openRecord(page); await openAssistant(page); await draft(page).fill('Какие решения приняты?');
-  await page.getByRole('button', { name: 'Отправить вопрос' }).click(); await page.clock.runFor(4000); await page.locator('.answer-sources button').first().click();
+  await page.getByRole('button', { name: 'Отправить вопрос' }).click(); await page.clock.runFor(4000); await page.getByRole('button', { name: /^Открыть (?:резюме|транскрипцию) записи/ }).first().click();
   await tab(page, 'Резюме').focus(); await page.keyboard.press('ArrowRight'); await page.clock.runFor(20); await expect(tab(page, 'Транскрипция')).toBeFocused();
   await page.keyboard.press('ArrowRight'); await page.clock.runFor(20); await expect(tab(page, 'Ассистент')).toBeFocused(); await expect(page.locator('.assistant-turn')).toHaveCount(1);
 });
 
 test('returning from a source keeps the same record answer and chat position', async ({ page }) => {
   const state = initialState(); const template = state.dialogs[0].turns[0];
-  const conversation: AssistantDialog = { id: 'record-long-chat', title: 'Диалог о записи', draft: 'Черновик', server: state.server!.address, owner: 'alexey.petrov@sever.ru', recordContextId: 'project-committee', scope: { mode: 'explicit', areaId: 'all', recordIds: ['project-committee'] }, createdAt: Date.now(), updatedAt: Date.now(), turns: Array.from({ length: 12 }, (_, i): Turn => ({ ...template, id: `record-long-${i}`, question: `Вопрос ${i}`, answer: `Ответ ${i}.\n\n${'Подробности обсуждения и сохранённые договорённости. '.repeat(8)}`, snapshots: template.snapshots.map(s => ({ ...s })), usedRecordIds: [...template.usedRecordIds] })) };
+  const sourceRecord = state.records.find(record => record.id === 'project-committee')!;
+  const olderSummary = { ...template.snapshots[0], revision: sourceRecord.summaryRevision - 1 };
+  const conversation: AssistantDialog = { id: 'record-long-chat', title: 'Диалог о записи', draft: 'Черновик', server: state.server!.address, owner: 'alexey.petrov@sever.ru', recordContextId: 'project-committee', scope: { mode: 'explicit', areaId: 'all', recordIds: ['project-committee'] }, createdAt: Date.now(), updatedAt: Date.now(), turns: Array.from({ length: 12 }, (_, i): Turn => ({ ...template, id: `record-long-${i}`, question: `Вопрос ${i}`, answer: `Ответ ${i}.\n\n${'Подробности обсуждения и сохранённые договорённости. '.repeat(8)}`, snapshots: [olderSummary], usedRecordIds: [sourceRecord.id] })) };
   state.dialogs.unshift(conversation); await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), { key: STORAGE_KEY, value: state });
   await page.goto('/#/records/project-committee/assistant'); await page.reload();
   const viewport = page.locator('[data-testid="record-assistant"] .conversation-scroll'); const turn = page.locator('[data-turn-id="record-long-4"]');
-  await expect(page.locator('[data-turn-id="record-long-0"] .markdown')).toContainText('Ответ 0.'); await expect(turn.locator('.markdown')).toContainText('Ответ 4.');
-  const source = turn.getByRole('button', { name: 'Открыть резюме записи «Проектный комитет»' }); await source.scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-turn-id="record-long-0"]').getByTestId('assistant-answer')).toContainText('Ответ 0.'); await expect(turn.getByTestId('assistant-answer')).toContainText('Ответ 4.');
+  const source = turn.getByRole('button', { name: /^Открыть резюме записи «Проектный комитет», материал изменён/ }); await source.scrollIntoViewIfNeeded();
   const before = await viewport.evaluate(el => el.scrollTop); const offset = (await turn.boundingBox())!.y - (await viewport.boundingBox())!.y;
-  await source.click(); await expect(tab(page, 'Резюме')).toHaveAttribute('aria-selected', 'true'); await openAssistant(page);
+  await source.click(); await expect(tab(page, 'Обзор')).toHaveAttribute('aria-selected', 'true'); await openAssistant(page);
   await expect(turn).toContainText('Ответ 4.'); await expect(draft(page)).toHaveValue('Черновик');
   const after = await viewport.evaluate(el => el.scrollTop); const returnedOffset = (await turn.boundingBox())!.y - (await viewport.boundingBox())!.y;
   expect(Math.abs(after - before)).toBeLessThanOrEqual(2); expect(Math.abs(returnedOffset - offset)).toBeLessThanOrEqual(2);
@@ -130,7 +132,7 @@ test('a local unsent recording keeps a draft but never fabricates available sour
 test('partial transcript can be used as a record conversation with its existing notice', async ({ page }) => {
   await openRecord(page, 'contractor-meeting'); await openAssistant(page); await expect(page.getByTestId('record-assistant').locator('.composer-source-row')).toHaveCount(0);
   await draft(page).fill('Кратко по выбранным записям'); await page.getByRole('button', { name: 'Отправить вопрос' }).click(); await page.clock.runFor(4000);
-  await expect(page.getByText('По распознанной части', { exact: true })).toBeVisible(); await expect(page.locator('.answer-sources button').first()).toHaveAccessibleName(/^Открыть транскрипцию/);
+  await expect(page.getByText('По распознанной части', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /^Открыть (?:резюме|транскрипцию) записи/ }).first()).toHaveAccessibleName(/^Открыть транскрипцию/);
   const linked = (await saved(page)).dialogs.find(d => d.recordContextId === 'contractor-meeting')!; expect(linked.turns[0].snapshots[0].material).toBe('transcript');
 });
 

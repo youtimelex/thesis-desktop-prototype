@@ -8,14 +8,15 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4192 --strictPort",
     "test": "node --experimental-strip-types --test tests/model.test.ts",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:assistant-chat": "npm run build && playwright test --config tests/chat-review.config.ts"
   },
   "dependencies": {
     "@fontsource/roboto": "5.2.10",
     "@phosphor-icons/react": "^2.1.10",
     "@vercel/blob": "2.9.0",
-    "@vini-ds/tokens": "0.1.0-alpha.20",
-    "@vini-ds/ui": "0.1.0-alpha.20",
+    "@vini-ds/tokens": "0.1.0-alpha.21",
+    "@vini-ds/ui": "0.1.0-alpha.21",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-markdown": "^10.1.0",
@@ -25,7 +26,7 @@
     "@playwright/test": "1.61.1",
     "@types/react": "18.3.24",
     "@types/react-dom": "18.3.7",
-    "@vini-ds/agent": "0.1.0-alpha.20",
+    "@vini-ds/agent": "0.1.0-alpha.21",
     "@vitejs/plugin-react": "6.0.3",
     "axe-core": "4.14.0",
     "typescript": "7.0.2",

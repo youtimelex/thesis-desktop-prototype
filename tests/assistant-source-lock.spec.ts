@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './chat-preview-test.ts';
 
 // Preview keeps these changes in the isolated browser context's memory.
 test.beforeEach(async ({ page }) => {
