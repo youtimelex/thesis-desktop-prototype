@@ -67,12 +67,13 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
   const waiting = waitingReason(state.settings);
   const connection = assistantApi.connection;
   const realtime = connection?.recorderRealtime ? connection.base : undefined;
-  const partSeconds = realtime && !realtime.startsWith('/') ? 40 : livePartSeconds;
+  const partSeconds = realtime && !realtime.startsWith('/') ? connection?.recorderPartSeconds ?? 40 : livePartSeconds;
   const remaining = draft.seconds - start;
   const ready = Boolean(phase && phase !== 'starting' && !recorder.error && remaining > 0.00001
     && (remaining >= partSeconds || phase === 'paused' && !recorder.busy));
   const enabled = state.authenticated && state.server?.address === draft.server && !waiting;
-  const captions = useRecorderCaptions(recorder.capture?.audio, enabled ? realtime : undefined);
+  const stream = useRecorderCaptions(recorder.capture?.audio, enabled ? realtime : undefined);
+  const captions = stream?.interruptedAt !== undefined && start + 0.00001 >= stream.interruptedAt ? undefined : stream;
   const hasCaptions = Boolean(captions?.lines.some(line => line.text));
   const saved = hasCaptions && captions ? live?.segments.filter(segment => segment.end <= captions.start + 0.00001) : live?.segments;
 

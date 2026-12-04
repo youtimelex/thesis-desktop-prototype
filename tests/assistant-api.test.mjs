@@ -81,6 +81,27 @@ test('published API shares quota across answers and dictation and fails closed',
   assert.deepEqual(calls, ['responses', 'transcriptions']);
 });
 
+test('published recorder checkpoints can use longer WAV fragments without changing other upload limits', async () => {
+  const published = 'https://thesis-desktop-demo.layero.app';
+  const wav = Buffer.alloc(80 * 48_000 + 44);
+  let reservations = 0;
+  const handler = assistantApi({
+    live: true, remote: true, recorderRealtime: true, apiKey: 'fixture',
+    reserveQuota: async () => { reservations++; return 'accepted'; },
+    send: async (_, { body }) => {
+      assert.equal(body.get('model'), 'whisper-1');
+      assert.equal(body.get('file').size, wav.length);
+      return Response.json({ text: 'Продолжение записи.' });
+    },
+    reportError() {},
+  });
+  const status = await call(handler, 'status', '', '', published, 'GET');
+  assert.equal(JSON.parse(status.output).recorderPartSeconds, 80);
+  assert.equal((await call(handler, 'transcribe?timestamps=word', wav, 'audio/wav', published)).status, 413);
+  assert.equal((await call(handler, 'transcribe?timestamps=word&preview=1', wav, 'audio/wav', published)).status, 200);
+  assert.equal(reservations, 1);
+});
+
 test('daily quota atomically limits visitors and the whole demo and resets at Moscow midnight', async () => {
   let payload;
   let revision = 0;

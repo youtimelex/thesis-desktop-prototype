@@ -9,7 +9,12 @@ const api = '/api/thesis-assistant';
 const publishedApi = `https://thesis-desktop-demo.vercel.app${api}`;
 export const liveModel = 'GPT-6.2 Sol';
 type ReplyEvent = Extract<Action, { type: 'api-reply' }>['event'];
-export type AssistantConnection = { base: string; speakerDiarizationMaxBytes?: number; recorderRealtime?: boolean };
+export type AssistantConnection = {
+  base: string;
+  speakerDiarizationMaxBytes?: number;
+  recorderRealtime?: boolean;
+  recorderPartSeconds?: number;
+};
 export type SpeakerTurn = { speaker: string; text: string; start: number; end: number };
 
 function apiBase() {
@@ -49,6 +54,7 @@ export async function connectAssistantApi(signal: AbortSignal): Promise<Assistan
   if (status.live === true && status.configured !== false) {
     const maxBytes = status.speakerDiarizationMaxBytes;
     return { ...connection, recorderRealtime: status.recorderRealtime === true,
+      recorderPartSeconds: status.recorderPartSeconds === 80 ? 80 : undefined,
       speakerDiarizationMaxBytes: Number.isSafeInteger(maxBytes) && maxBytes > 0 ? maxBytes : undefined };
   }
 }

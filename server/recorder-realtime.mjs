@@ -56,10 +56,13 @@ function relay(client, apiKey, remote) {
   let speechBytes = 0;
   let quietBytes = 0;
   let receivedBytes = 0;
+  let rotationOffered = false;
   const preroll = [];
   const deadline = setTimeout(() => fail('realtime_timeout'), 12_000);
   const lifetimeMs = remote?.lifetimeMs ?? 55 * 60_000;
-  const lifetime = setTimeout(shutdown, lifetimeMs);
+  const handoffMs = 3000;
+  const lifetime = setTimeout(remote ? offerRotation : shutdown, lifetimeMs);
+  let handoffTimer;
   let drainTimer;
 
   const emit = event => {
@@ -71,6 +74,7 @@ function relay(client, apiKey, remote) {
     closed = true;
     clearTimeout(deadline);
     clearTimeout(lifetime);
+    clearTimeout(handoffTimer);
     clearTimeout(drainTimer);
     upstream.terminate();
     client.close();
@@ -94,6 +98,24 @@ function relay(client, apiKey, remote) {
   function append(capture) {
     send({ type: 'input_audio_buffer.append', audio: capture.toString('base64') });
     speechBytes += capture.byteLength;
+  }
+  function offerRotation() {
+    if (draining || rotationOffered) return;
+    rotationOffered = true;
+    emit({ type: 'rotate' });
+    // Let the browser send its last in-flight blocks before asking for a final phrase.
+    handoffTimer = setTimeout(finish, handoffMs);
+  }
+  function finish() {
+    if (draining || closed) return;
+    if (!ready) return shutdown();
+    draining = true;
+    clearTimeout(handoffTimer);
+    // Very short utterances need enough PCM for the provider to commit.
+    if (speechBytes && speechBytes < windowBytes) append(Buffer.alloc(windowBytes - speechBytes));
+    commit();
+    if (!pendingTurns) return shutdown();
+    drainTimer = setTimeout(shutdown, 5000);
   }
 
   upstream.on('open', () => send({
@@ -136,12 +158,7 @@ function relay(client, apiKey, remote) {
     if (!ready || draining || closed) return;
     if (!binary) {
       if (data.toString() !== 'finish') return shutdown();
-      draining = true;
-      // Very short utterances need enough PCM for the provider to commit.
-      if (speechBytes && speechBytes < windowBytes) append(Buffer.alloc(windowBytes - speechBytes));
-      commit();
-      if (!pendingTurns) return shutdown();
-      drainTimer = setTimeout(shutdown, 5000);
+      finish();
       return;
     }
     if (!data.length || data.length % 2 || upstream.bufferedAmount > 256 * 1024 || pendingTurns > 24) {
@@ -149,7 +166,10 @@ function relay(client, apiKey, remote) {
       return;
     }
     receivedBytes += data.length;
-    if (remote && receivedBytes > lifetimeMs / 1000 * bytesPerSecond) return shutdown();
+    if (remote && receivedBytes > (lifetimeMs + handoffMs) / 1000 * bytesPerSecond) {
+      offerRotation();
+      return finish();
+    }
     for (let offset = 0; offset < data.length; offset += windowBytes) {
       const samples = data.subarray(offset, offset + windowBytes);
       let energy = 0;

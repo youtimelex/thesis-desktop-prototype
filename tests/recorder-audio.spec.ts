@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { STORAGE_KEY } from '../src/model.ts';
 import type { Recording } from '../src/types.ts';
 
@@ -121,6 +121,55 @@ test('live captions replace a partial with the completed phrase and fall back wh
   await expect.poll(bottomGap).toBeLessThanOrEqual(1);
   await disconnect();
   await expect(transcript).toHaveText('Текст из сохранённого аудио.', { timeout: 10_000 });
+  await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
+});
+
+test('realtime session rotation queues audio and keeps earlier phrases in order', async ({ page }) => {
+  await page.route('**/api/thesis-assistant/status', route => route.fulfill({
+    json: { live: true, recorderRealtime: true },
+  }));
+  const sockets: WebSocketRoute[] = [];
+  const received: number[] = [];
+  let firstDrained = false;
+  await page.routeWebSocket('**/api/thesis-assistant/recorder-realtime', socket => {
+    const index = sockets.length;
+    sockets.push(socket);
+    received.push(0);
+    socket.onMessage(message => {
+      if (typeof message !== 'string') received[index]++;
+      else if (index === 0 && message === 'finish') firstDrained = true;
+    });
+    if (index === 0) socket.send(JSON.stringify({ type: 'ready' }));
+  });
+  await useTestMicrophone(page);
+  await startFromHome(page);
+  const recorder = page.getByTestId('recorder-page');
+  const transcript = recorder.getByRole('log');
+  await expect.poll(() => received[0] ?? 0).toBeGreaterThan(0);
+  sockets[0].send(JSON.stringify({ type: 'completed', id: 'first', text: 'Первая фраза.' }));
+  await expect(transcript.locator('p')).toHaveText(['Первая фраза.']);
+
+  sockets[0].send(JSON.stringify({ type: 'rotate' }));
+  await expect.poll(() => sockets.length).toBe(2);
+  await expect.poll(() => firstDrained).toBe(true);
+  // The microphone keeps delivering PCM while the replacement waits for its ready event.
+  await expect(recorder.getByRole('timer')).toHaveText('00:02');
+  expect(received[1]).toBe(0);
+  await expect(transcript.locator('p')).toHaveText(['Первая фраза.']);
+  sockets[1].send(JSON.stringify({ type: 'ready' }));
+  await expect.poll(() => received[1]).toBeGreaterThan(1);
+  sockets[1].send(JSON.stringify({ type: 'delta', id: 'first', text: 'Новая фраза' }));
+  await expect(transcript.locator('.recorder-transcript-partial')).toHaveText('Новая фраза');
+  sockets[0].send(JSON.stringify({ type: 'completed', id: 'tail', text: 'Последняя фраза старой сессии.' }));
+  await sockets[0].close();
+  sockets[1].send(JSON.stringify({ type: 'completed', id: 'first', text: 'Новая фраза.' }));
+  const history = ['Первая фраза.', 'Последняя фраза старой сессии.', 'Новая фраза.'];
+  await expect(transcript.locator('p')).toHaveText(history);
+
+  sockets[1].send(JSON.stringify({ type: 'rotate' }));
+  await expect.poll(() => sockets.length).toBe(3);
+  await sockets[2].close({ code: 1011 });
+  await expect(transcript.locator('p')).toHaveText(history);
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
 });
 

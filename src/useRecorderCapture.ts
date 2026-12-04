@@ -3,7 +3,7 @@ import workletUrl from './recorder-worklet.js?url';
 import { appendLocalAudio, audioLockName, captureSampleRate, localAudioDuration } from './local-audio.ts';
 import { microphoneError, requestMicrophone, stopMicrophone } from './microphone.ts';
 
-type CapturedBlock = { pcm: ArrayBuffer; start: number };
+export type CapturedBlock = { pcm: ArrayBuffer; start: number };
 type AudioSubscriber = { append: (block: CapturedBlock) => void; finish: () => void };
 
 function captureAudio(startSeconds: number) {
