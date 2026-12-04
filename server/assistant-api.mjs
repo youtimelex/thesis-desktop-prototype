@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import config from '../src/assistantApiConfig.json' with { type: 'json' };
 import { knownOpenAIErrorCode, openAIFailureCause, readOpenAIErrorCode, writeOpenAIError } from './openai-error-log.mjs';
+import { recorderPhrases } from './recorder-wav.mjs';
 
 const origin = 'http://127.0.0.1:4192';
 const { publishedOrigin, sourceBudget } = config;
@@ -213,6 +214,29 @@ export function assistantApi({ live, apiKey, remote = false, recorderRealtime = 
     return { transcript, words: withTimestamps ? transcriptWordRanges(transcript, words) : undefined };
   }
 
+  async function transcribeRecorder(audio, signal, diagnostic) {
+    let transcript = '';
+    const words = [];
+    for (const part of recorderPhrases(audio, remote ? 4 : undefined)) {
+      signal.throwIfAborted();
+      const result = await transcribe(part.audio, 'audio/wav', 'wav', true, signal, diagnostic).catch(error => {
+        if (!(error instanceof ApiError) || error.reason !== 'no_transcript') throw error;
+      });
+      if (!result) continue;
+      if (transcript) transcript += '\n';
+      const offset = transcript.length;
+      transcript += result.transcript;
+      for (const word of result.words ?? []) {
+        const end = Math.min(word.end, part.duration ?? Infinity);
+        if (end > word.start) {
+          words.push({ from: offset + word.from, to: offset + word.to, start: part.start + word.start, end: part.start + end });
+        }
+      }
+    }
+    if (!transcript) throw new ApiError(422, 'Речь не распознана. Попробуйте ещё раз.', 'no_transcript');
+    return { transcript, ...(words.length ? { words } : {}) };
+  }
+
   // Keep the entire recording in one request so its speaker labels share one timeline.
   const speakerDiarizationMaxBytes = remote ? 4_000_000 : 24_000_000;
 
@@ -292,9 +316,10 @@ export function assistantApi({ live, apiKey, remote = false, recorderRealtime = 
         const audio = await readBody(req, withSpeakers ? speakerDiarizationMaxBytes : longRecording ? 4_000_000 : 2_000_000);
         if (!audio.length) throw new ApiError(400, 'Запись пуста.');
         await checkQuota(req, signal, diagnostic);
-        const result = withSpeakers
-          ? await diarize(audio, contentType, extension, signal, diagnostic)
-          : await transcribe(audio, contentType, extension, timed, signal, diagnostic);
+        let result;
+        if (withSpeakers) result = await diarize(audio, contentType, extension, signal, diagnostic);
+        else if (timed && contentType === 'audio/wav') result = await transcribeRecorder(audio, signal, diagnostic);
+        else result = await transcribe(audio, contentType, extension, timed, signal, diagnostic);
         json(res, 200, result);
         return;
       }

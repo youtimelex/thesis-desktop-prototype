@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { assistantApi } from '../server/assistant-api.mjs';
 import { createDailyQuota } from '../server/assistant-quota.mjs';
+import { recorderPhrases } from '../server/recorder-wav.mjs';
 import { BlobPreconditionFailedError } from '@vercel/blob';
 import { writeOpenAIError } from '../server/openai-error-log.mjs';
 
@@ -101,6 +102,74 @@ test('published recorder checkpoints can use longer WAV fragments without changi
   assert.equal((await call(handler, 'transcribe?timestamps=word&preview=1', wav, 'audio/wav', published)).status, 200);
   assert.equal((await call(handler, 'transcribe?timestamps=word&longRecording=1', wav, 'audio/wav', published)).status, 200);
   assert.equal(reservations, 2);
+});
+
+test('local recorder transcribes across quiet pauses and returns word times on the original timeline', async () => {
+  const rate = 24_000;
+  const wav = Buffer.alloc(44 + 11 * rate * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  const silent = Buffer.from(wav);
+  for (const start of [3, 7]) {
+    for (let sample = start * rate; sample < (start + 1) * rate; sample++) wav.writeInt16LE(300, 44 + sample * 2);
+  }
+  let requests = 0;
+  const handler = assistantApi({
+    live: true, apiKey: 'fixture',
+    reportError() {},
+    send: async (_, { body }) => {
+      requests++;
+      const packed = Buffer.from(await body.get('file').arrayBuffer());
+      assert.equal(packed.length, 44 + 1.6 * rate * 2);
+      assert.equal(packed.readUInt32LE(4), packed.length - 8);
+      assert.equal(packed.readUInt32LE(40), packed.length - 44);
+      assert.equal(packed.readInt16LE(44 + 0.3 * rate * 2), 300);
+      const word = requests === 1 ? 'Продолжение' : 'следует';
+      return Response.json({
+        text: word,
+        words: [{ word, start: 0.3, end: 0.8 }],
+      });
+    },
+  });
+  assert.equal((await call(handler, 'transcribe?timestamps=word', silent, 'audio/wav')).status, 422);
+  assert.equal(requests, 0);
+  const result = await call(handler, 'transcribe?timestamps=word', wav, 'audio/wav');
+  assert.equal(result.status, 200);
+  const { transcript, words } = JSON.parse(result.output);
+  assert.equal(requests, 2);
+  assert.equal(transcript, 'Продолжение\nследует');
+  assert.deepEqual(words.map(({ from, to, start, end }) => [transcript.slice(from, to), +start.toFixed(2), +end.toFixed(2)]),
+    [['Продолжение', 3, 3.5], ['следует', 7, 7.5]]);
+
+  let reservations = 0;
+  const publishedHandler = assistantApi({
+    live: true, remote: true, apiKey: 'fixture',
+    reserveQuota: async () => { reservations++; return 'accepted'; },
+    send: async (_, { body }) => {
+      assert.equal(body.get('file').size, 44 + 1.6 * rate * 2);
+      requests++;
+      return Response.json({ text: 'Тестовая фраза.' });
+    },
+  });
+  const publishedResult = await call(publishedHandler, 'transcribe?timestamps=word&longRecording=1', wav, 'audio/wav',
+    'https://thesis-desktop-demo.layero.app');
+  assert.equal(publishedResult.status, 200);
+  assert.equal(requests, 4);
+  assert.equal(reservations, 1);
+
+  // When there is room for only one split, keep the longest pause as a boundary.
+  wav.writeInt16LE(300, 44 + rate);
+  assert.deepEqual(recorderPhrases(wav, 2).map(({ start }) => start), [0, 6.7]);
 });
 
 test('daily quota atomically limits visitors and the whole demo and resets at Moscow midnight', async () => {
