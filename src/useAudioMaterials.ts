@@ -201,7 +201,7 @@ async function processAudio(record: Recording, connection: AssistantConnection, 
   let transcript = record.transcript;
   if (record.processing.phase === 'transcription') {
     const startSeconds = record.processing.audioStart ?? 0;
-    const parts = await readAudioParts(record.audioId, startSeconds);
+    const parts = await readAudioParts(record.audioId, startSeconds, [], record.processing.compactAudio);
     if (!parts.length && !startSeconds) throw new Error('Сохранённое аудио недоступно в этом браузере.');
     transcript = [...transcript];
     for (let index = record.processing.ticks; index < parts.length; index++) {

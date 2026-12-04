@@ -92,6 +92,8 @@ async function pcmPeaks(pcm: Blob, signal: AbortSignal) {
 
 // A live request covers at most six seconds of already committed microphone audio.
 export const livePartSeconds = 6;
+export const compactPartSeconds = 120;
+const compactSampleRate = 16_000;
 
 export async function readNextLivePart(id: string, skipChunks: number, partSeconds = livePartSeconds) {
   const db = await openAudio();
@@ -128,13 +130,14 @@ export async function readNextLivePart(id: string, skipChunks: number, partSecon
     if (samples.subarray(edge - captureSampleRate / 16, edge).every(value => Math.abs(value) < 90)) break;
   }
   const silent = samples.subarray(0, end / 2).every(value => value === 0);
-  return { audio: wav(pcm.slice(0, end)), seconds: end / bytesPerSecond, chunks: count, silent };
+  const part = pcm.slice(0, end);
+  const audio = partSeconds === compactPartSeconds && !silent ? await compactWav(part) : wav(part);
+  return { audio, seconds: end / bytesPerSecond, chunks: count, silent };
 }
 
-export async function readAudioParts(id: string, startSeconds = 0, segments: readonly { start: number; end: number }[] = []) {
+export async function readAudioParts(id: string, startSeconds = 0, segments: readonly { start: number; end: number }[] = [], compact = false) {
   const pcm = new Blob(await chunksFor(id));
-  // Keep each WAV below the existing speech route's 2 MB body limit.
-  const partBytes = 40 * bytesPerSecond;
+  const partBytes = (compact ? compactPartSeconds : 40) * bytesPerSecond;
   const parts = [];
   let offset = Math.round(startSeconds * captureSampleRate) * 2;
   if (offset > pcm.size) throw new Error('Сохранённое аудио неполное. Проверьте хранилище браузера.');
@@ -144,13 +147,35 @@ export async function readAudioParts(id: string, startSeconds = 0, segments: rea
     const crossing = segments.find(segment => segment.start * bytesPerSecond > offset + 1
       && segment.start * bytesPerSecond < end - 1 && segment.end * bytesPerSecond > end + 1);
     if (crossing) end = Math.round(crossing.start * captureSampleRate) * 2;
-    parts.push({ audio: wav(pcm.slice(offset, end)), start: offset / bytesPerSecond, end: end / bytesPerSecond });
+    const part = pcm.slice(offset, end);
+    const audio = compact ? await compactWav(part) : wav(part);
+    parts.push({ audio, start: offset / bytesPerSecond, end: end / bytesPerSecond });
     offset = end;
   }
   return parts;
 }
 
-function wav(pcm: Blob) {
+async function compactWav(pcm: Blob) {
+  const samples = new Int16Array(await pcm.arrayBuffer());
+  const length = Math.ceil(samples.length * compactSampleRate / captureSampleRate);
+  const context = new OfflineAudioContext(1, length, compactSampleRate);
+  const buffer = context.createBuffer(1, samples.length, captureSampleRate);
+  const input = buffer.getChannelData(0);
+  for (let index = 0; index < samples.length; index++) input[index] = samples[index] / 32768;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.start();
+  const rendered = (await context.startRendering()).getChannelData(0);
+  const output = new DataView(new ArrayBuffer(rendered.length * 2));
+  for (let index = 0; index < rendered.length; index++) {
+    const sample = Math.max(-32768, Math.min(32767, Math.round(rendered[index] * 32768)));
+    output.setInt16(index * 2, sample, true);
+  }
+  return wav(new Blob([output.buffer]), compactSampleRate);
+}
+
+function wav(pcm: Blob, sampleRate = captureSampleRate) {
   const size = pcm.size;
   if (size > 0xffffffff - 36) throw new Error('Audio exceeds WAV size');
   const header = new DataView(new ArrayBuffer(44));
@@ -161,8 +186,8 @@ function wav(pcm: Blob) {
   header.setUint32(16, 16, true);
   header.setUint16(20, 1, true); // PCM
   header.setUint16(22, 1, true); // mono
-  header.setUint32(24, captureSampleRate, true);
-  header.setUint32(28, bytesPerSecond, true);
+  header.setUint32(24, sampleRate, true);
+  header.setUint32(28, sampleRate * 2, true);
   header.setUint16(32, 2, true);
   header.setUint16(34, 16, true);
   header.setUint32(36, 0x64617461); // data

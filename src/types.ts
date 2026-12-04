@@ -22,7 +22,7 @@ export type Recording = {
   transcriptRevision: number;
   summaryRevision: number;
   materials: { transcript: boolean; summary: boolean };
-  processing?: { phase: Phase; progress?: number; ticks: number; audioStart?: number };
+  processing?: { phase: Phase; progress?: number; ticks: number; audioStart?: number; compactAudio?: true };
   processingError?: string;
   uploadProgress?: number;
   uploadRequested?: boolean;

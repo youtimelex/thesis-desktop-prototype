@@ -6,7 +6,7 @@ import { useStore } from './store.tsx';
 import { Button, Confirm, Icon, Modal } from './ui.tsx';
 import type { AppState, AssistantDialog, Draft, Filters, ListScope, RecordSection, Route, Scope } from './types.ts';
 import { useRecorderCapture } from './useRecorderCapture.ts';
-import { deleteLocalAudio } from './local-audio.ts';
+import { compactPartSeconds, deleteLocalAudio } from './local-audio.ts';
 import { readWorkspaceSession, withWorkspaceSession, WORKSPACE_SESSION_FIELD, type WorkspaceEntry, type WorkspaceTab } from './workspace-session.ts';
 
 export const libraryRoute: Route = { page: 'library', scope: { kind: 'all' } };
@@ -140,7 +140,7 @@ function sameRecord(a: Route, b: Route) {
 }
 
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const { state, dispatch, removeAudioEntry, notify } = useStore();
+  const { state, dispatch, removeAudioEntry, notify, assistantApi } = useStore();
   // Browser history belongs to this particular window/tab and survives reload
   // without changing the prototype's localStorage data or other windows.
   const [initial] = useState(() => {
@@ -566,7 +566,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       if (!current || !draftDestinationAvailable(stateRef.current, current)) throw new Error('Выберите доступное место для записи.');
       const recordId = crypto.randomUUID();
       const tabAction = leaving ? pendingTabAction.current : null;
-      dispatch({ type: 'finish-draft', id: draft.id, recordId, now: Date.now(), audioSeconds: seconds });
+      dispatch({
+        type: 'finish-draft', id: draft.id, recordId, now: Date.now(), audioSeconds: seconds,
+        compactAudio: assistantApi.connection?.recorderPartSeconds === compactPartSeconds ? true : undefined,
+      });
       if (leaving) closeExit();
       go({ page: 'record', id: recordId, section: 'summary' }, true);
       tabAction?.();

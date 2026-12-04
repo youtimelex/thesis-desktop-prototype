@@ -83,7 +83,7 @@ test('published API shares quota across answers and dictation and fails closed',
 
 test('published recorder checkpoints can use longer WAV fragments without changing other upload limits', async () => {
   const published = 'https://thesis-desktop-demo.layero.app';
-  const wav = Buffer.alloc(80 * 48_000 + 44);
+  const wav = Buffer.alloc(120 * 32_000 + 44);
   let reservations = 0;
   const handler = assistantApi({
     live: true, remote: true, recorderRealtime: true, apiKey: 'fixture',
@@ -96,10 +96,11 @@ test('published recorder checkpoints can use longer WAV fragments without changi
     reportError() {},
   });
   const status = await call(handler, 'status', '', '', published, 'GET');
-  assert.equal(JSON.parse(status.output).recorderPartSeconds, 80);
+  assert.equal(JSON.parse(status.output).recorderPartSeconds, 120);
   assert.equal((await call(handler, 'transcribe?timestamps=word', wav, 'audio/wav', published)).status, 413);
   assert.equal((await call(handler, 'transcribe?timestamps=word&preview=1', wav, 'audio/wav', published)).status, 200);
-  assert.equal(reservations, 1);
+  assert.equal((await call(handler, 'transcribe?timestamps=word&longRecording=1', wav, 'audio/wav', published)).status, 200);
+  assert.equal(reservations, 2);
 });
 
 test('daily quota atomically limits visitors and the whole demo and resets at Moscow midnight', async () => {

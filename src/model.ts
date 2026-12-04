@@ -334,11 +334,11 @@ export function advanceRecord(record: Recording, settings: Settings, now: number
   const summary = isStale(record) || !record.summary.trim() ? `## Итоги записи\n\n${record.transcript.map(s => `- ${s.text.trim()}`).join('\n\n')}` : record.summary;
   return { ...record, status: 'ready', summary, summaryRevision: record.transcriptRevision, processing: undefined, operation: undefined, materials: { transcript: true, summary: true }, updatedAt: new Date(now).toISOString() };
 }
-export function recordFromDraft(draft: Draft, id: string, state: AppState, now: number): Recording {
+export function recordFromDraft(draft: Draft, id: string, state: AppState, now: number, compactAudio?: true): Recording {
   const live = draft.capture && draft.liveTranscript && draft.liveTranscript.seconds <= draft.seconds + 0.00001
     ? draft.liveTranscript : undefined;
   const storage = draft.capture
-    ? { audioId: draft.id, status: 'processing' as const, processing: { phase: 'transcription' as const, progress: 0, ticks: 0, audioStart: live?.seconds } }
+    ? { audioId: draft.id, status: 'processing' as const, processing: { phase: 'transcription' as const, progress: 0, ticks: 0, audioStart: live?.seconds, compactAudio } }
     : { status: waitingReason(state.settings) ? 'local' as const : 'uploading' as const, uploadProgress: 0, uploadRequested: true };
   return {
     id, title: draft.title.trim() || defaultDraftTitle(new Date(now)), source: 'microphone',
@@ -554,7 +554,7 @@ export type Action =
   | { type: 'create-draft'; draft: Draft }
   | { type: 'update-draft'; id: string; patch: Partial<Omit<Draft, 'id' | 'createdAt'>> }
   | { type: 'delete-draft'; id: string }
-  | { type: 'finish-draft'; id: string; recordId: string; now: number; audioSeconds?: number }
+  | { type: 'finish-draft'; id: string; recordId: string; now: number; audioSeconds?: number; compactAudio?: true }
   | { type: 'import'; record: Recording }
   | { type: 'connect-meeting'; meeting: Meeting }
   | { type: 'pause-meeting'; id: string; now: number }
@@ -672,7 +672,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (!draft || !draftDestinationAvailable(state, draft)) return state;
       const seconds = draft.capture ? action.audioSeconds : draft.seconds;
       if (seconds === undefined || !Number.isFinite(seconds) || (draft.capture && seconds <= 0)) return state;
-      return { ...state, records: [recordFromDraft({ ...draft, seconds }, action.recordId, state, action.now), ...state.records], drafts: state.drafts.filter(d => d.id !== draft.id) };
+      return { ...state, records: [recordFromDraft({ ...draft, seconds }, action.recordId, state, action.now, action.compactAudio), ...state.records], drafts: state.drafts.filter(d => d.id !== draft.id) };
     }
     case 'import': return action.record.server === state.server?.address && action.record.areaId && areaAvailable(state, action.record.areaId) ? { ...state, records: [action.record, ...state.records] } : state;
     case 'connect-meeting': return state.settings.network === 'offline' || action.meeting.server !== state.server?.address || !areaAvailable(state, action.meeting.areaId) || state.meetings.some(m => m.server === action.meeting.server && m.url === action.meeting.url && ['connecting', 'waiting', 'recording'].includes(m.stage)) ? state : { ...state, meetings: [action.meeting, ...state.meetings], settings: { ...state.settings, agentName: action.meeting.agentName } };

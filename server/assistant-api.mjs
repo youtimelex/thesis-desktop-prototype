@@ -259,7 +259,7 @@ export function assistantApi({ live, apiKey, remote = false, recorderRealtime = 
         ...(remote ? { live: configured } : { live, configured }),
         ...(configured ? { speakerDiarizationMaxBytes } : {}),
         ...(configured && recorderRealtime ? { recorderRealtime: true } : {}),
-        ...(configured && remote && recorderRealtime ? { recorderPartSeconds: 80 } : {}),
+        ...(configured && remote && recorderRealtime ? { recorderPartSeconds: 120 } : {}),
       });
     }
     if (!['answer', 'transcribe'].includes(action) || req.method !== 'POST') return json(res, 404, { error: 'Действие не найдено.' });
@@ -287,8 +287,9 @@ export function assistantApi({ live, apiKey, remote = false, recorderRealtime = 
         const extension = audioExtensions.get(contentType);
         if (!extension) throw new ApiError(415, 'Формат записи не поддерживается.');
         const timed = params.get('timestamps') === 'word';
-        const recorderCheckpoint = remote && timed && params.get('preview') === '1' && contentType === 'audio/wav';
-        const audio = await readBody(req, withSpeakers ? speakerDiarizationMaxBytes : recorderCheckpoint ? 4_000_000 : 2_000_000);
+        const longRecording = remote && timed && contentType === 'audio/wav'
+          && (params.get('preview') === '1' || params.get('longRecording') === '1');
+        const audio = await readBody(req, withSpeakers ? speakerDiarizationMaxBytes : longRecording ? 4_000_000 : 2_000_000);
         if (!audio.length) throw new ApiError(400, 'Запись пуста.');
         await checkQuota(req, signal, diagnostic);
         const result = withSpeakers
