@@ -6,10 +6,10 @@ import { canManage, hydrateState, interruptApiReplies, reducer, STORAGE_KEY, typ
 import { useAssistantApi, useAssistantApiReplies } from './assistantApi.ts';
 import { useAudioMaterials } from './useAudioMaterials.ts';
 import { deleteLocalAudio } from './local-audio.ts';
-import type { AppState, Draft, Recording } from './types.ts';
+import type { AppState, AudioCheckpointJob, Draft, Recording } from './types.ts';
 
 type RemoveAction = Extract<Action, { type: 'delete-draft' | 'delete-record' }>;
-type Store = { state: AppState; dispatch: Dispatch<Action>; removeAudioEntry: (action: RemoveAction) => Promise<void>; notify: (text: string) => void; storageError: boolean; assistantApi: ReturnType<typeof useAssistantApi> };
+type Store = { state: AppState; dispatch: Dispatch<Action>; removeAudioEntry: (action: RemoveAction) => Promise<void>; notify: (text: string) => void; storageError: boolean; assistantApi: ReturnType<typeof useAssistantApi>; audioCheckpoints: Map<string, AudioCheckpointJob> };
 const Context = createContext<Store | null>(null);
 export function useStore() { const value = useContext(Context); if (!value) throw new Error('Store is missing'); return value; }
 
@@ -55,8 +55,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [loaded] = useState(load);
   const [state, dispatch] = useReducer(reducer, loaded.state);
   const assistantApi = useAssistantApi();
+  const [audioCheckpoints] = useState(() => new Map<string, AudioCheckpointJob>());
   useAssistantApiReplies(state, dispatch, assistantApi.connection);
-  useAudioMaterials(state, dispatch, assistantApi.connection);
+  useAudioMaterials(state, dispatch, assistantApi.connection, audioCheckpoints);
   const [storageError, setStorageError] = useState(loaded.unreadable);
   const previousCaptures = useRef(captureEntries(loaded.state));
   useEffect(() => {
@@ -89,7 +90,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (action.type === 'delete-record') {
       const record = state.records.find(item => item.id === action.id);
       if (!record || !canManage(state, record)) return;
-      if (record.audioId) await deleteLocalAudio(record.audioId);
+      if (record.audioId) {
+        await deleteLocalAudio(record.audioId);
+        audioCheckpoints.get(record.audioId)?.controller.abort();
+        audioCheckpoints.delete(record.audioId);
+      }
     } else {
       const draft = state.drafts.find(item => item.id === action.id);
       if (draft?.capture) await deleteLocalAudio(action.id).catch(error => {
@@ -98,5 +103,5 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     dispatch(action);
   };
-  return <Context.Provider value={{ state, dispatch, removeAudioEntry, notify, storageError, assistantApi }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ state, dispatch, removeAudioEntry, notify, storageError, assistantApi, audioCheckpoints }}>{children}</Context.Provider>;
 }

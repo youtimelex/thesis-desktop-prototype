@@ -6,6 +6,12 @@ export type TranscriptWord = { from: number; to: number; start: number; end: num
 export type TranscriptWordUpdate = { segmentId: string; text: string; words: TranscriptWord[] };
 // Word offsets point into text, and word times use the same timeline as the segment.
 export type Segment = { id: string; speaker: string; color: string; start: number; end: number; text: string; words?: TranscriptWord[] };
+export type AudioCheckpoint = { start: number; end: number; chunks: number; segment?: Segment };
+export type AudioCheckpointJob = {
+  controller: AbortController;
+  result: Promise<AudioCheckpoint | undefined>;
+  handedOff: boolean;
+};
 export type Recording = {
   id: string;
   title: string;

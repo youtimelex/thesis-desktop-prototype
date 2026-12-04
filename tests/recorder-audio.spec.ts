@@ -212,6 +212,42 @@ test('live transcript follows new speech, preserves reading position and only pr
   expect([...liveBytes, ...finalBytes].reduce((sum, bytes) => sum + bytes, 0)).toBe(audioBytes);
 });
 
+test('finishing opens the overview and reuses the running checkpoint before transcribing the tail', async ({ page }) => {
+  let releaseCheckpoint!: () => void;
+  const waitForRelease = new Promise<void>(resolve => { releaseCheckpoint = resolve; });
+  const requests: { preview: boolean; bytes: number }[] = [];
+  await page.route(transcriptionRoute, async route => {
+    const preview = new URL(route.request().url()).searchParams.has('preview');
+    requests.push({ preview, bytes: route.request().postDataBuffer()!.length - 44 });
+    if (preview) await waitForRelease;
+    await route.fulfill({ json: { transcript: preview ? 'Первый фрагмент.' : 'Последний фрагмент.' } });
+  });
+  await page.route('**/api/thesis-assistant/answer', route => {
+    expect(route.request().postDataJSON().sources[0].text).toBe('Первый фрагмент.\n\nПоследний фрагмент.');
+    return route.fulfill({ contentType: 'application/x-ndjson',
+      body: '{"type":"delta","text":"Резюме по всей записи."}\n{"type":"done","recordIds":[]}\n' });
+  });
+  try {
+    await useTestMicrophone(page);
+    await startFromHome(page);
+    const recorder = page.getByTestId('recorder-page');
+    await expect.poll(() => requests.length, { timeout: 10_000 }).toBe(1);
+    await expect(recorder.getByRole('timer')).toHaveText('00:07');
+    await recorder.getByRole('button', { name: 'Завершить', exact: true }).click();
+    await expect(page).toHaveURL(/#\/records\/.+\/summary$/);
+    await expect(page.getByRole('heading', { name: 'Резюме', exact: true })).toBeVisible();
+    expect(requests.map(request => request.preview)).toEqual([true]);
+  } finally {
+    releaseCheckpoint();
+  }
+  await expect(page.getByText('Резюме по всей записи.', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /^Транскрипция/ }).click();
+  await expect(page.locator('.transcript-segment p')).toHaveText(['Первый фрагмент.', 'Последний фрагмент.']);
+  expect(requests.map(request => request.preview)).toEqual([true, false]);
+  const recorded = await page.locator('audio').evaluate(async audio => (await (await fetch(audio.src)).blob()).size - 44);
+  expect(requests.reduce((sum, request) => sum + request.bytes, 0)).toBe(recorded);
+});
+
 test('a preview error leaves the microphone running; retry, pause, reload and restart preserve the right draft', async ({ page }) => {
   test.setTimeout(40_000);
   let requests = 0;

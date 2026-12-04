@@ -140,7 +140,7 @@ function sameRecord(a: Route, b: Route) {
 }
 
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const { state, dispatch, removeAudioEntry, notify, assistantApi } = useStore();
+  const { state, dispatch, removeAudioEntry, notify, assistantApi, audioCheckpoints } = useStore();
   // Browser history belongs to this particular window/tab and survives reload
   // without changing the prototype's localStorage data or other windows.
   const [initial] = useState(() => {
@@ -553,6 +553,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     void changeDraft(draft, async () => {
       await pauseDraft(draft);
       await deleteLocalAudio(draft.id).catch(() => { throw new Error('Не удалось очистить предыдущий фрагмент. Попробуйте ещё раз.'); });
+      audioCheckpoints.get(draft.id)?.controller.abort();
       dispatch({ type: 'update-draft', id: draft.id, patch: { seconds: 0, liveTranscript: undefined } });
       void recorderCapture.start(draft.id);
     });
@@ -566,6 +567,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       if (!current || !draftDestinationAvailable(stateRef.current, current)) throw new Error('Выберите доступное место для записи.');
       const recordId = crypto.randomUUID();
       const tabAction = leaving ? pendingTabAction.current : null;
+      const checkpoint = audioCheckpoints.get(draft.id);
+      if (checkpoint) checkpoint.handedOff = true;
       dispatch({
         type: 'finish-draft', id: draft.id, recordId, now: Date.now(), audioSeconds: seconds,
         compactAudio: assistantApi.connection?.recorderPartSeconds === compactPartSeconds ? true : undefined,

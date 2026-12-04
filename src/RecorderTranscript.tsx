@@ -5,7 +5,7 @@ import { livePartSeconds, readNextLivePart } from './local-audio.ts';
 import { waitingReason } from './model.ts';
 import { useNav } from './navigation.tsx';
 import { useStore } from './store.tsx';
-import type { Draft } from './types.ts';
+import type { AudioCheckpoint, AudioCheckpointJob, Draft } from './types.ts';
 import { recognizeSegment } from './useAudioMaterials.ts';
 import { useRecorderCaptions } from './useRecorderCaptions.ts';
 
@@ -54,7 +54,7 @@ function PartialCaption({ text, onReveal }: { text: string; onReveal: () => void
 }
 
 export function RecorderTranscript({ draft }: { draft: Draft }) {
-  const { assistantApi, dispatch, state } = useStore();
+  const { assistantApi, dispatch, state, audioCheckpoints } = useStore();
   const { recorder } = useNav();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -69,8 +69,8 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
   const realtime = connection?.recorderRealtime ? connection.base : undefined;
   const partSeconds = realtime && !realtime.startsWith('/') ? connection?.recorderPartSeconds ?? 40 : livePartSeconds;
   const remaining = draft.seconds - start;
-  const ready = Boolean(phase && phase !== 'starting' && !recorder.error && remaining > 0.00001
-    && (remaining >= partSeconds || phase === 'paused' && !recorder.busy));
+  const ready = Boolean(phase && phase !== 'starting' && !recorder.busy && !recorder.error && remaining > 0.00001
+    && (remaining >= partSeconds || phase === 'paused'));
   const enabled = state.authenticated && state.server?.address === draft.server && !waiting;
   const stream = useRecorderCaptions(recorder.capture?.audio, enabled ? realtime : undefined);
   const captions = stream?.interruptedAt !== undefined && start + 0.00001 >= stream.interruptedAt ? undefined : stream;
@@ -81,11 +81,16 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
     if (draft.seconds === 0) setError('');
   }, [draft.seconds]);
 
+  useEffect(() => () => {
+    const checkpoint = audioCheckpoints.get(draft.id);
+    if (checkpoint && !checkpoint.handedOff) checkpoint.controller.abort();
+  }, [draft.id, enabled, audioCheckpoints]);
+
   useEffect(() => {
-    if (!ready || !enabled || error) return;
+    if (!ready || !enabled || error || pending || audioCheckpoints.has(draft.id)) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const recognize = async () => {
+    const recognize = async (): Promise<AudioCheckpoint> => {
       const part = await readNextLivePart(draft.id, chunks, partSeconds);
       signal.throwIfAborted();
       if (!part) throw new Error('Не удалось прочитать звук из черновика.');
@@ -97,18 +102,28 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
         segment = await recognizeSegment(api, part.audio, start, end, `live-${chunks}`, signal, true);
       }
       signal.throwIfAborted();
-      const segments = live?.segments ?? [];
-      dispatch({ type: 'update-draft', id: draft.id, patch: {
-        liveTranscript: { seconds: end, chunks: chunks + part.chunks, segments: segment ? [...segments, segment] : segments },
-      } });
+      return { start, end, segment, chunks: chunks + part.chunks };
     };
-    setPending(true);
-    void recognize().catch(cause => {
-      if (!signal.aborted) setError(cause instanceof Error && !(cause instanceof TypeError)
+    const result = recognize().catch(cause => {
+      if (!signal.aborted && !checkpoint.handedOff) setError(cause instanceof Error && !(cause instanceof TypeError)
         ? cause.message : 'Не удалось подключиться к сервису распознавания.');
-    }).finally(() => { if (!signal.aborted) setPending(false); });
-    return () => { controller.abort(); setPending(false); };
-  }, [ready, enabled, error, draft.id, live, chunks, start, partSeconds, connection, dispatch]);
+      return undefined;
+    });
+    const checkpoint: AudioCheckpointJob = { controller, result, handedOff: false };
+    audioCheckpoints.set(draft.id, checkpoint);
+    setPending(true);
+    void result.then(part => {
+      if (signal.aborted || checkpoint.handedOff || !part) return;
+      const segments = live?.segments ?? [];
+      dispatch({ type: 'update-draft', id: draft.id, patch: { liveTranscript: {
+        seconds: part.end, chunks: part.chunks, segments: part.segment ? [...segments, part.segment] : segments,
+      } } });
+    }).finally(() => {
+      if (checkpoint.handedOff) return;
+      if (audioCheckpoints.get(draft.id) === checkpoint) audioCheckpoints.delete(draft.id);
+      setPending(false);
+    });
+  }, [ready, enabled, error, pending, draft.id, live, chunks, start, partSeconds, connection, dispatch, audioCheckpoints]);
 
   const followTranscript = useCallback(() => {
     const element = viewport.current;

@@ -3,7 +3,7 @@ import { connectAssistantApi, diarizeAudio, summarizeAudioText, transcribeAudioP
 import { assistantSourceBudget } from './assistantContext.ts';
 import { readAudioParts, readLocalAudio } from './local-audio.ts';
 import { UNKNOWN_SPEAKER, waitingReason, type Action, type AudioMaterialEvent } from './model.ts';
-import type { AppState, Recording, Segment, TranscriptWord, TranscriptWordUpdate } from './types.ts';
+import type { AppState, AudioCheckpointJob, Recording, Segment, TranscriptWord, TranscriptWordUpdate } from './types.ts';
 
 function summaryBatches(parts: string[]) {
   const batches: string[] = [];
@@ -240,13 +240,16 @@ async function processAudio(record: Recording, connection: AssistantConnection, 
   }
 }
 
-export function useAudioMaterials(state: AppState, dispatch: Dispatch<Action>, connection?: AssistantConnection) {
+export function useAudioMaterials(state: AppState, dispatch: Dispatch<Action>, connection: AssistantConnection | undefined,
+  audioCheckpoints: Map<string, AudioCheckpointJob>) {
   const active = useRef<{ id: string; abort: AbortController }>();
   const [wakeCount, wake] = useState(0);
   useEffect(() => () => {
     active.current?.abort.abort();
     active.current = undefined;
-  }, []);
+    for (const checkpoint of audioCheckpoints.values()) checkpoint.controller.abort();
+    audioCheckpoints.clear();
+  }, [audioCheckpoints]);
 
   const waiting = waitingReason(state.settings);
   useEffect(() => {
@@ -269,6 +272,17 @@ export function useAudioMaterials(state: AppState, dispatch: Dispatch<Action>, c
     const run = async () => {
       running = true;
       signal.throwIfAborted();
+      const audioId = record.audioId!;
+      const checkpoint = audioCheckpoints.get(audioId);
+      if (checkpoint?.handedOff) {
+        const part = await checkpoint.result;
+        signal.throwIfAborted();
+        audioCheckpoints.delete(audioId);
+        if (part) {
+          emit({ type: 'checkpoint', start: part.start, end: part.end, segment: part.segment });
+          return;
+        }
+      }
       const api = connection ?? await connectAssistantApi(signal);
       if (!api) throw new Error('Сервис обработки недоступен. Повторите попытку.');
       await processAudio(record, api, signal, emit);
@@ -284,5 +298,5 @@ export function useAudioMaterials(state: AppState, dispatch: Dispatch<Action>, c
       active.current = undefined;
       if (running) wake(value => value + 1);
     });
-  }, [state.records, state.server?.address, state.authenticated, waiting, dispatch, connection, wakeCount]);
+  }, [state.records, state.server?.address, state.authenticated, waiting, dispatch, connection, wakeCount, audioCheckpoints]);
 }

@@ -350,6 +350,7 @@ export function recordFromDraft(draft: Draft, id: string, state: AppState, now: 
 
 export type AudioMaterialEvent =
   | { type: 'part'; index: number; count: number; segment?: Segment }
+  | { type: 'checkpoint'; start: number; end: number; segment?: Segment }
   | { type: 'transcription-complete'; identifySpeakers?: boolean }
   | { type: 'speakers-complete'; transcript?: Segment[] }
   | { type: 'summary-complete'; summary: string }
@@ -360,6 +361,15 @@ function applyAudioMaterial(record: Recording, event: AudioMaterialEvent, now: n
   if (!record.audioId || record.status !== 'processing' || !job) return record;
   if (event.type === 'error') {
     return { ...record, status: 'processing-error', processingError: event.message.slice(0, 500) };
+  }
+  if (event.type === 'checkpoint' && job.phase === 'transcription' && job.ticks === 0
+      && Math.abs(event.start - (job.audioStart ?? 0)) <= 0.00001 && event.end > event.start
+      && event.end <= (record.duration ?? 0) + 0.00001) {
+    return {
+      ...record, processing: { ...job, audioStart: event.end },
+      ...(event.segment ? { transcript: [...record.transcript, event.segment], transcriptRevision: record.transcriptRevision + 1,
+        materials: { ...record.materials, transcript: true } } : {}),
+    };
   }
   if (event.type === 'part' && job.phase === 'transcription' && event.index === job.ticks) {
     const ticks = event.index + 1;
