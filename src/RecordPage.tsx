@@ -5,17 +5,43 @@ import { Badge, ItemMedia, Card, CardContent, InputGroup, InputGroupInput, Input
 import { RecordBreadcrumbs, type RecordBreadcrumbLevel } from './RecordBreadcrumbs.tsx';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@vini-ds/ui';
 import { Input, Textarea } from '@vini-ds/ui';
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { areaAvailable, areaName, canEditTranscript, canRead, dateLabel, findTranscriptMatches, formatDuration, formatTime, isCreatedWorkspace, isOnServer, isStale, materialPresentation, pluralSpeakers, pluralUtterances, retryPresentation, segmentAtTime, SOURCE_NAMES, statusPresentation, transcriptEditReason, versionNotice } from './model.ts';
+import { areaAvailable, areaName, canEditTranscript, canRead, dateLabel, findTranscriptMatches, formatDuration, formatTime, isCreatedWorkspace, isOnServer, isStale, materialPresentation, pluralSpeakers, pluralUtterances, recordSpeakers, retryPresentation, segmentAtTime, SOURCE_NAMES, statusPresentation, transcriptEditReason, versionNotice, type TranscriptMatch } from './model.ts';
 import { useNav } from './navigation.tsx';
-import { RecordVideo, usePlayback } from './playback.tsx';
+import { RecordVideo, usePlayback, type MediaClock } from './playback.tsx';
 import { RecordMenu } from './record-actions.tsx';
+import { TranscriptText } from './TranscriptText.tsx';
 import { useStore } from './store.tsx';
 import { Avatar, Button, Empty, Icon, IconButton, Markdown, Modal, Select } from './ui.tsx';
 import type { ListScope, Recording, RecordSection, Route, Segment } from './types.ts';
 
 const RecordAssistant = lazy(() => import('./Assistant.tsx').then(m => ({ default: m.RecordAssistant })));
+
+function transcriptCursorAt(segments: Segment[] | undefined, time: number) {
+  // A media seek can truncate a fractional word boundary to the previous microsecond.
+  const position = time + 0.000001;
+  const segment = segments && segmentAtTime(segments, position);
+  const word = segment?.words?.find(item => position >= item.start && position < item.end);
+  return { segment, word };
+}
+
+const ignoreMediaUpdates = () => () => {};
+function useTranscriptCursor(segments: Segment[] | undefined, time: number, followMedia: boolean, clock: MediaClock) {
+  const readCursor = useMemo(() => {
+    let previous: ReturnType<typeof transcriptCursorAt> | undefined;
+    let previousTime: number | undefined;
+    return () => {
+      const position = followMedia ? clock.getPosition() ?? time : time;
+      if (previous && position === previousTime) return previous;
+      const cursor = transcriptCursorAt(segments, position);
+      if (!previous || previous.segment !== cursor.segment || previous.word !== cursor.word) previous = cursor;
+      previousTime = position;
+      return previous;
+    };
+  }, [clock, followMedia, segments, time]);
+  return useSyncExternalStore(followMedia ? clock.subscribe : ignoreMediaUpdates, readCursor);
+}
 
 export default function RecordPage({ id, section, propertiesOpen, onPropertiesChange }: { id: string; section: RecordSection; propertiesOpen?: boolean; onPropertiesChange?: (open: boolean) => void }) {
   const { state, dispatch, notify } = useStore(); const { route, go, openList, closeDetail, closeRecord, recordView, saveRecordView, returnTarget } = useNav();
@@ -50,10 +76,44 @@ export default function RecordPage({ id, section, propertiesOpen, onPropertiesCh
   const searchRef = useRef<HTMLInputElement>(null); 
   const findPanelRef = useRef<HTMLDivElement>(null); const searchStartScroll = useRef<number | null>(initialView.current.searchStartScroll);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const highlightedSegmentRef = useRef<HTMLElement>(null);
+  const lastTranscriptSeek = useRef(playback.session.seekRevision);
   const findKey = JSON.stringify([findOpen, query, speaker, matchIndex]); const previousFindKey = useRef(findKey);
   const segments = useMemo(() => (record?.transcript ?? []).filter(s => speaker === 'all' || s.speaker === speaker), [record?.transcript, speaker]);
   const matches = useMemo(() => findTranscriptMatches(segments, query), [segments, query]);
+  const matchesBySegment = useMemo(() => {
+    const grouped = new Map<string, TranscriptMatch[]>();
+    for (const match of matches) {
+      const group = grouped.get(match.segmentId);
+      if (group) group.push(match);
+      else grouped.set(match.segmentId, [match]);
+    }
+    return grouped;
+  }, [matches]);
   const index = Math.min(matchIndex, Math.max(0, matches.length - 1)); const current = matches[index];
+  const selectedTranscript = playback.session.recordId === id ? record?.transcript : undefined;
+  const scrub = playback.scrub;
+  const readScrubCursor = useMemo(() => {
+    let previous: ReturnType<typeof transcriptCursorAt> | undefined;
+    return () => {
+      const position = section === 'transcript' ? scrub.getPosition(id) : undefined;
+      if (position === undefined) { previous = undefined; return undefined; }
+      const cursor = transcriptCursorAt(selectedTranscript, position);
+      if (!previous || previous.segment !== cursor.segment || previous.word !== cursor.word) previous = cursor;
+      return previous;
+    };
+  }, [id, scrub, section, selectedTranscript]);
+  const scrubCursor = useSyncExternalStore(scrub.subscribe, readScrubCursor);
+  const followMedia = Boolean(section === 'transcript' && selectedTranscript && record?.audioId && !scrubCursor && !query.trim());
+  const playbackCursor = useTranscriptCursor(
+    selectedTranscript, playback.session.position, followMedia, playback.mediaClock,
+  );
+  const previewing = Boolean(scrubCursor && !playback.session.playing && !query.trim());
+  const displayCursor = previewing || playback.session.playing ? scrubCursor ?? playbackCursor : playbackCursor;
+  const currentSegment = previewing ? playbackCursor.segment : displayCursor.segment;
+  const displaySegment = displayCursor.segment;
+  const visibleSegmentId = displaySegment && (speaker === 'all' || displaySegment.speaker === speaker)
+    ? displaySegment.id : undefined;
   useLayoutEffect(() => { if (record) playback.select(record); }, [id]);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = positions.current[section]; }, [section]);
   useLayoutEffect(() => { saveRecordView(id, { positions: { ...positions.current }, findOpen, query, matchIndex, speaker, searchStartScroll: searchStartScroll.current }); }, [id, findOpen, query, matchIndex, speaker]);
@@ -72,6 +132,20 @@ export default function RecordPage({ id, section, propertiesOpen, onPropertiesCh
       scroll.current.scrollTop += contextTop - (viewport.top + (panel?.offsetHeight ?? 0) + 16);
     }
   }, [findKey, current?.segmentId, current?.start, section]);
+  useEffect(() => {
+    const seeked = lastTranscriptSeek.current !== playback.session.seekRevision;
+    lastTranscriptSeek.current = playback.session.seekRevision;
+    const article = highlightedSegmentRef.current;
+    const viewport = scroll.current;
+    const followHighlight = previewing || (!scrubCursor && (playback.session.playing || seeked));
+    if (!followHighlight || !article || !viewport || !visibleSegmentId || section !== 'transcript' || findOpen || editing) return;
+    const frame = viewport.getBoundingClientRect();
+    const readableTop = Math.max(frame.top, findPanelRef.current?.getBoundingClientRect().bottom ?? frame.top) + 8;
+    const anchor = (article.querySelector('mark.is-current') ?? article.querySelector('header') ?? article).getBoundingClientRect();
+    if (anchor.top < readableTop || Math.min(anchor.bottom, anchor.top + 24) > frame.bottom - 8) {
+      viewport.scrollTop += anchor.top - readableTop;
+    }
+  }, [visibleSegmentId, section, playback.session.playing, playback.session.seekRevision, findOpen, editing, previewing, scrubCursor]);
   const openSearch = () => { if (!findOpen) searchStartScroll.current = scroll.current?.scrollTop ?? 0; setFindOpen(true); };
   const closeSearch = () => {
     setFindOpen(false); setQuery(''); setMatchIndex(0);
@@ -89,7 +163,8 @@ export default function RecordPage({ id, section, propertiesOpen, onPropertiesCh
   const placeName = record.areaId ? areaName(record.areaId, state) : 'Без пространства';
   const placeAvailable = Boolean(record.areaId && areaAvailable(state, record.areaId));
   const accessLabel = !onServer ? 'Пока доступно только вам' : record.areaId === 'personal' ? 'Доступно только вам' : isCreatedWorkspace(state, record.areaId) ? 'Доступ определяется правами пространства' : record.areaId ? 'Доступно участникам пространства' : 'Доступ по корпоративным правам';
-  const speakers = [...new Set(record.transcript.map(s => s.speaker))];
+  const speakers = recordSpeakers(record);
+  const showSpeakers = !record.audioId || speakers.length > 0;
   const previous = returnTarget();
   // The collection is the record's source context, even after another record or a direct link.
   const origin: Route = previous.page === 'home' || previous.page === 'assistant' ? previous : route.page === 'record' || route.page === 'meeting' ? { page: route.listSearch ? 'search' : 'library', scope: route.listScope ?? { kind: 'all' } } : previous;
@@ -100,7 +175,6 @@ export default function RecordPage({ id, section, propertiesOpen, onPropertiesCh
   if (placeAvailable && record.server === state.server?.address) breadcrumbLevels.push({ label: placeName, title: `Пространство: ${placeName}`, currentOrigin: originIsPlacement && origin.page === 'library' && origin.scope.kind === 'area', onSelect: () => { if (originIsPlacement && origin.page === 'library' && origin.scope.kind === 'area') returnToOrigin(); else openList({kind:'area',areaId:record.areaId!}); } });
   if (folderTarget && folder) breadcrumbLevels.push({ label: folder.name, title: `Папка: ${folder.name}`, currentOrigin: originIsPlacement && origin.page === 'library' && origin.scope.kind === 'folder', onSelect: () => { if (originIsPlacement && origin.page === 'library' && origin.scope.kind === 'folder') returnToOrigin(); else openList(folderTarget); } });
   else if (record.folderId) breadcrumbLevels.push({ label: 'Папка недоступна', title: 'Папка недоступна' });
-  const currentSegment = segmentAtTime(record.transcript, playback.session.position);
   const partial = transcriptAvailable && ['processing', 'processing-error'].includes(record.status) && record.processing?.phase === 'transcription' && !record.operation;
   const goSection = (next: RecordSection) => route.page === 'meeting' || route.page === 'record' ? go({ ...route, section: next }) : go({ page: 'record', id, section: next });
   const shareText = [record.title, isStale(record) ? 'Резюме не обновлено после изменения транскрипции.' : versionNotice(record, 'summary'), record.summary].filter(Boolean).join('\n\n');
@@ -119,13 +193,18 @@ export default function RecordPage({ id, section, propertiesOpen, onPropertiesCh
       setShareOpen(true);
     }
   };
-  const highlight = (segment: Segment) => {
-    const result = []; let from = 0;
-    for (const match of matches.filter(m => m.segmentId === segment.id)) { result.push(segment.text.slice(from, match.start)); const active = match === current; result.push(<mark key={match.start} className={active ? 'is-current' : ''} data-current-match={active ? 'true' : undefined} aria-current={active ? 'true' : undefined}>{segment.text.slice(match.start, match.end)}</mark>); from = match.end; }
-    result.push(segment.text.slice(from)); return result;
+  const searching = Boolean(query.trim());
+  const seekDuration = record.id === playback.session.recordId && playback.audioReady ? playback.session.duration : 0;
+  const seekFromTranscript = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-transcript-seek]') : null;
+    if (!target) return;
+    const selection = target.ownerDocument.getSelection();
+    const paragraph = target.closest('p');
+    if (event.detail > 0 && selection && !selection.isCollapsed && paragraph && selection.containsNode(paragraph, true)) return;
+    playback.seek(Number(target.dataset.transcriptSeek));
   };
   const saveEdit = () => { if (!editable || !editing || !editText.trim()) return; dispatch({ type: 'edit-transcript', id, segmentId: editing, text: editText, now: Date.now() }); setEditing(null); notify('Правка сохранена. Резюме можно пересоздать в «Действиях».'); };
-  const propertiesContent = <div className="record-properties-content">{record.source === "conference" && <Card size="sm" className="property-surface"><CardContent><RecordVideo record={record} open={videoOpen} onOpenChange={setVideoOpen}/></CardContent></Card>}<Card size="sm" className="property-surface"><CardContent><Collapsible defaultOpen><CollapsibleTrigger render={<VButton size="400" variant="text" className="property-heading" endIcon={<Icon name="down" size={14}/>} />}><VText as="span" token="desktop/control/medium/400">Участники</VText></CollapsibleTrigger><CollapsibleContent>{speakers.length ? <ul>{speakers.map(name=><li key={name}><Avatar name={name} size="normal"/><span>{name}</span></li>)}</ul> : <p>Участники появятся после распознавания речи.</p>}</CollapsibleContent></Collapsible></CardContent></Card><Card size="sm" className="property-surface"><CardContent><RecordDetails record={record} speakers={speakers} showSpeakers={transcriptAvailable} accessLabel={accessLabel}/></CardContent></Card></div>;
+  const propertiesContent = <div className="record-properties-content">{record.source === "conference" && <Card size="sm" className="property-surface"><CardContent><RecordVideo record={record} open={videoOpen} onOpenChange={setVideoOpen}/></CardContent></Card>}{showSpeakers && <Card size="sm" className="property-surface"><CardContent><Collapsible defaultOpen><CollapsibleTrigger render={<VButton size="400" variant="text" className="property-heading" endIcon={<Icon name="down" size={14}/>} />}><VText as="span" token="desktop/control/medium/400">Участники</VText></CollapsibleTrigger><CollapsibleContent>{speakers.length ? <ul>{speakers.map(name=><li key={name}><Avatar name={name} size="small"/><span>{name}</span></li>)}</ul> : <p>Участники появятся после распознавания речи.</p>}</CollapsibleContent></Collapsible></CardContent></Card>}<Card size="sm" className="property-surface"><CardContent><RecordDetails record={record} speakers={speakers} showSpeakers={transcriptAvailable && showSpeakers} accessLabel={accessLabel}/></CardContent></Card></div>;
   const shareDisabled = !summaryAvailable || record.canExport === false;
   const shareButton = <VButton size="400" variant="text" startIcon={<Icon name="share" size={toolbarTarget ? 16 : undefined}/>} aria-label="Поделиться" onClick={()=>{void share();}} disabled={shareDisabled} style={shareDisabled ? {pointerEvents: "none"} : undefined}/>;
   const recordActions = <><RecordMenu record={record} onVideo={()=>playback.showVideo(record.id)} trigger={<IconButton small={Boolean(toolbarTarget)} icon="more" label="Действия" />} onDelete={() => closeRecord(id)} /><TooltipProvider><Tooltip>{shareDisabled ? <TooltipTrigger render={(triggerProps) => <span {...triggerProps} role="group" tabIndex={0} aria-disabled="true" aria-label="Поделиться" style={{display: "inline-flex"}}>{shareButton}</span>} /> : <TooltipTrigger render={shareButton} />}<TooltipContent>Поделиться</TooltipContent></Tooltip></TooltipProvider></>;
@@ -152,19 +231,33 @@ export default function RecordPage({ id, section, propertiesOpen, onPropertiesCh
           {summaryView.notice && <Alert role="status" variant={summaryView.tone === "danger" ? "destructive" : "default"}><Icon alert name={summaryView.tone === 'danger' ? 'warning' : 'clock'} size={16} /><AlertDescription>{summaryView.notice}</AlertDescription>{summaryView.retry && <AlertAction><RetryAction record={record} compact /></AlertAction>}</Alert>}
           {isStale(record) && !record.operation && <Alert role="note"><Icon alert name="info" size={16}/><AlertDescription>Транскрипция изменена. Пересоздайте резюме в «Действиях».</AlertDescription></Alert>}
           {summaryAvailable ? <Markdown>{record.summary}</Markdown> : <PendingMaterial record={record} material="summary" />}
-        </TabsContent> : section === 'transcript' ? <TabsContent value="transcript" className="transcript-card"><div className="transcript-sticky-header" ref={findPanelRef}><div className="section-heading"><h2>Транскрипция</h2>{transcriptAvailable&&<span className="transcript-speaker-count vini-text-desktop-caption-regular-400">{pluralSpeakers(speakers.length)}</span>}{transcriptAvailable && <div className="record-material-actions">
+        </TabsContent> : section === 'transcript' ? <TabsContent value="transcript" className="transcript-card"><div className="transcript-sticky-header" ref={findPanelRef}><div className="section-heading"><h2>Транскрипция</h2>{transcriptAvailable&&showSpeakers&&<span className="transcript-speaker-count vini-text-desktop-caption-regular-400">{pluralSpeakers(speakers.length)}</span>}{transcriptAvailable && <div className="record-material-actions">
           <IconButton icon="download" label="Экспорт транскрипции" disabled={record.canExport===false} onClick={()=>{setExportMaterial('transcript');setExportOpen(true);}}/>
           <IconButton icon="improve" label="Улучшить текст" title={transcriptEditReason(state,record) ?? "Улучшить текст"} disabled={!editable} onClick={()=>setImprove(true)}/>
         </div>}</div>
           {transcriptView.notice && <Alert className="transcript-processing-alert" role="status" variant={transcriptView.tone === "danger" ? "destructive" : "default"}>{transcriptView.tone === 'accent' ? <span data-icon="alert" aria-hidden="true"><Loader size="20" aria-hidden="true"/></span> : <Icon alert name="warning" size={16}/>}<AlertDescription className="transcript-processing-description"><span>{transcriptView.notice}</span>{transcriptView.tone === 'accent' && record.processing?.progress !== undefined && <strong>{record.processing.progress}%</strong>}</AlertDescription>{transcriptView.retry && <AlertAction><RetryAction record={record} compact /></AlertAction>}</Alert>}
-          {transcriptAvailable ? <><div className="transcript-find-panel" role="search" aria-label="Поиск в транскрипции"><div className="transcript-tools"><InputGroup className="transcript-search"><InputGroupAddon align="inline-start"><Icon name="search" size={18}/></InputGroupAddon><InputGroupInput data-vini-input="true" showStartIcon={false} showEndIcon={false} ref={searchRef} aria-label="Поиск в транскрипции" placeholder="Поиск в транскрипции" value={query} onFocus={openSearch} onChange={e=>{setQuery(e.target.value);setMatchIndex(0);setFindOpen(true);}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();closeSearch();}if(e.key==='Enter'&&matches.length){e.preventDefault();setMatchIndex((index+(e.shiftKey?-1:1)+matches.length)%matches.length);}}}/><InputGroupAddon align="inline-end">{query ? <InputGroupButton iconOnly aria-label="Очистить поиск в транскрипции" onClick={()=>{setQuery('');setMatchIndex(0);searchRef.current?.focus();}}><Icon name="close" size={16}/></InputGroupButton> : <KbdGroup aria-label={/Mac|iPhone|iPad/.test(navigator.platform) ? 'Command + F' : 'Control + F'}><Kbd aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}</Kbd><Kbd aria-hidden="true">F</Kbd></KbdGroup>}</InputGroupAddon></InputGroup><Select label="Спикер" value={speaker} options={[{ value: 'all', label: 'Все спикеры' }, ...speakers.map(name => ({ value: name, label: name }))]} onChange={value => { setSpeaker(value); setMatchIndex(0); }} />
+          {transcriptAvailable ? <><div className="transcript-find-panel" role="search" aria-label="Поиск в транскрипции"><div className="transcript-tools"><InputGroup className="transcript-search"><InputGroupAddon align="inline-start"><Icon name="search" size={18}/></InputGroupAddon><InputGroupInput data-vini-input="true" showStartIcon={false} showEndIcon={false} ref={searchRef} aria-label="Поиск в транскрипции" placeholder="Поиск в транскрипции" value={query} onFocus={openSearch} onChange={e=>{setQuery(e.target.value);setMatchIndex(0);setFindOpen(true);}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();closeSearch();}if(e.key==='Enter'&&matches.length){e.preventDefault();setMatchIndex((index+(e.shiftKey?-1:1)+matches.length)%matches.length);}}}/><InputGroupAddon align="inline-end">{query ? <InputGroupButton iconOnly aria-label="Очистить поиск в транскрипции" onClick={()=>{setQuery('');setMatchIndex(0);searchRef.current?.focus();}}><Icon name="close" size={16}/></InputGroupButton> : <KbdGroup aria-label={/Mac|iPhone|iPad/.test(navigator.platform) ? 'Command + F' : 'Control + F'}><Kbd aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}</Kbd><Kbd aria-hidden="true">F</Kbd></KbdGroup>}</InputGroupAddon></InputGroup>{showSpeakers && <Select label="Спикер" value={speaker} options={[{ value: 'all', label: 'Все спикеры' }, ...speakers.map(name => ({ value: name, label: name }))]} onChange={value => { setSpeaker(value); setMatchIndex(0); }} />}
             {findOpen && <div className="find-navigation"><span className="vini-text-desktop-control-regular-400" role="status" aria-live="polite" aria-atomic="true" aria-label={query.trim() ? `${matches.length ? `Совпадение ${index + 1} из ${matches.length}` : 'Совпадений нет'}${partial ? ' по распознанной части' : ''}` : partial ? 'По распознанной части. Введите запрос' : 'Введите запрос'}>{query.trim() ? matches.length ? `${index + 1} из ${matches.length}` : 'Нет совпадений' : ''}{partial && <small>{query.trim() ? ' · по распознанной части' : 'По распознанной части'}</small>}</span><IconButton icon="up" label="Предыдущее совпадение" disabled={matches.length < 2} onPointerDown={e => e.preventDefault()} onClick={() => setMatchIndex((index - 1 + matches.length) % matches.length)} /><IconButton icon="down" label="Следующее совпадение" disabled={matches.length < 2} onPointerDown={e => e.preventDefault()} onClick={() => setMatchIndex((index + 1) % matches.length)} /></div>}
           </div></div>
 
           </> : null}</div>
-          {transcriptAvailable ? <><div className="transcript-segments">{segments.map(segment => { const active = currentSegment?.id === segment.id; const playing = active && playback.session.playing; return <article key={segment.id} className={`transcript-segment${active ? ' is-active' : ''}`} data-testid={`segment-${segment.id}`}>
-              <header><VButton size="400" variant={playing ? 'primary' : 'secondary'} color={playing ? 'accent' : 'main'} aria-label={active ? playing ? 'Приостановить реплику' : 'Продолжить реплику' : `Воспроизвести с ${formatTime(segment.start)}`} startIcon={<Icon name={playing ? 'pause' : 'play'} weight="fill" size={14} />} onClick={() => active ? playback.toggle() : playback.seek(segment.start, true)} /><strong className="vini-text-desktop-caption-medium-400">{segment.speaker}</strong><VButton size="400" variant="text" onClick={() => playback.seek(segment.start, true)}>{formatTime(segment.start)}</VButton>{active && <span className="segment-playing-label vini-text-desktop-control-regular-400">{playing ? 'Воспроизводится' : 'На паузе'}</span>}<IconButton icon="edit" label={`Редактировать реплику ${formatTime(segment.start)}`} className="segment-edit" disabled={!editable || Boolean(editing && editing !== segment.id)} onClick={() => { if (editing === segment.id) return; editOriginal.current = segment.text; setEditing(segment.id); setEditText(segment.text); }} /></header>
-              {editing === segment.id ? <div className="segment-editor"><Textarea autoFocus aria-label="Текст реплики" rows={4} value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setEditing(null); if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') saveEdit(); }} /><div><Button small variant="ghost" onClick={() => setEditing(null)}>Отмена</Button><Button small variant="primary" disabled={!editable || !editText.trim()} onClick={saveEdit}>Сохранить</Button></div></div> : <p>{highlight(segment)}</p>}
+          {transcriptAvailable ? <><div className="transcript-segments" onClick={seekFromTranscript}>{segments.map(segment => {
+            const active = currentSegment?.id === segment.id;
+            const playing = active && playback.session.playing;
+            const showActiveTimecode = displaySegment?.id === segment.id && !query.trim();
+            return <article key={segment.id} ref={visibleSegmentId === segment.id ? highlightedSegmentRef : undefined} aria-current={active ? 'true' : undefined} className={`transcript-segment${active ? ' is-active' : ''}`} data-testid={`segment-${segment.id}`}>
+              <header><VButton size="400" variant={playing ? 'primary' : 'secondary'} color={playing ? 'accent' : 'main'} aria-label={active ? playing ? 'Приостановить реплику' : 'Продолжить реплику' : `Воспроизвести с ${formatTime(segment.start)}`} startIcon={<Icon name={playing ? 'pause' : 'play'} weight="fill" size={14} />} onClick={() => active ? playback.toggle() : playback.seek(segment.start, true)} />
+                <strong className="vini-text-desktop-caption-medium-400">{segment.speaker}</strong>
+                <VButton size="400" variant={showActiveTimecode ? 'secondary' : 'text'} color={showActiveTimecode ? 'accent' : 'main'} onClick={() => playback.seek(segment.start, true)}>{formatTime(segment.start)}</VButton>
+                {active && <VText as="span" token="desktop/control/regular/400" className="segment-playing-label">{playing ? 'Воспроизводится' : 'На паузе'}</VText>}
+                <IconButton icon="edit" label={`Редактировать реплику ${formatTime(segment.start)}`} className="segment-edit" disabled={!editable || Boolean(editing && editing !== segment.id)} onClick={() => { if (editing === segment.id) return; editOriginal.current = segment.text; setEditing(segment.id); setEditText(segment.text); }} /></header>
+              {editing === segment.id ? <div className="segment-editor"><Textarea autoFocus aria-label="Текст реплики" rows={4} value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setEditing(null); if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') saveEdit(); }} /><div><Button small variant="ghost" onClick={() => setEditing(null)}>Отмена</Button><Button small variant="primary" disabled={!editable || !editText.trim()} onClick={saveEdit}>Сохранить</Button></div></div> : <TranscriptText
+                segment={segment}
+                word={!searching && displaySegment?.id === segment.id ? displayCursor.word : undefined}
+                matches={matchesBySegment.get(segment.id)}
+                currentMatch={current?.segmentId === segment.id ? current : undefined}
+                seekDuration={seekDuration}
+              />}
             </article>; })}</div>
           </> : <PendingMaterial record={record} material="transcript" />}
         </TabsContent> : section === 'assistant' ? <TabsContent value="assistant" className="record-chat-card"><Suspense fallback={<div className="record-chat-placeholder" role="status">Загружаем диалог…</div>}><RecordAssistant recordId={id} /></Suspense></TabsContent> : null}
@@ -198,11 +291,11 @@ function PendingMaterial({ record, material }: { record: Recording; material: 's
   </div>;
 }
 function RecordDetails({ record, speakers, showSpeakers, accessLabel }: { record: Recording; speakers: string[]; showSpeakers: boolean; accessLabel: string }) {
-  const facts = [['Источник', record.bridgeId ? 'Агент встречи' : SOURCE_NAMES[record.source]], ['Тип', record.source === 'conference' ? 'Видеоконференция' : 'Аудиозапись'], ['Длительность', formatDuration(record.duration)], ['Добавлено', dateLabel(record.createdAt)], ['Обновлено', dateLabel(record.updatedAt ?? record.createdAt)], ['Хранение', isOnServer(record) ? 'На сервере' : 'На устройстве · не отправлено'], ['Доступ', accessLabel], ['Сервер', record.server], ...(isOnServer(record) ? [['ID записи', record.id]] : []), ['Изменение и удаление', record.canManage === false ? 'Недоступны для вашей роли' : 'Доступны для вашей роли']];
+  const facts = [['Источник', record.bridgeId ? 'Агент встречи' : SOURCE_NAMES[record.source]], ['Тип', record.source === 'conference' ? 'Видеоконференция' : 'Аудиозапись'], ['Длительность', formatDuration(record.duration)], ['Добавлено', dateLabel(record.createdAt)], ['Обновлено', dateLabel(record.updatedAt ?? record.createdAt)], ['Хранение', isOnServer(record) ? 'На сервере' : record.audioId ? 'В этом браузере' : 'На устройстве · не отправлено'], ['Доступ', accessLabel], ['Сервер', record.server], ...(isOnServer(record) ? [['ID записи', record.id]] : []), ['Изменение и удаление', record.canManage === false ? 'Недоступны для вашей роли' : 'Доступны для вашей роли']];
   return <article className="details-card" aria-label="Сведения о записи"><Collapsible defaultOpen><CollapsibleTrigger render={<VButton size="400" variant="text" className="property-heading" endIcon={<Icon name="down" size={14}/>} />}><VText as="span" token="desktop/control/medium/400">Сведения о записи</VText></CollapsibleTrigger><CollapsibleContent><dl className="record-facts">{facts.map(([label, value]) => <div key={label}><dt className="vini-text-desktop-body-regular-400">{label}</dt><dd className="vini-text-desktop-body-regular-400">{value}</dd></div>)}</dl></CollapsibleContent></Collapsible></article>;
 }
 
 function RecordTags({record,showCounts}:{record:Recording;showCounts:boolean}) {
- const speakers=new Set(record.transcript.map(s=>s.speaker));
- return <div className="record-parameter-tags" aria-label="Параметры записи"><Badge variant="secondary" color="main">{SOURCE_NAMES[record.source]}</Badge>{showCounts&&<><Badge variant="secondary" color="main">Реплик: {record.transcript.length}</Badge><Badge variant="secondary" color="main">Спикеров: {speakers.size}</Badge></>}</div>;
+ const speakers = recordSpeakers(record);
+ return <div className="record-parameter-tags" aria-label="Параметры записи"><Badge variant="secondary" color="main">{SOURCE_NAMES[record.source]}</Badge>{showCounts&&<><Badge variant="secondary" color="main">{record.audioId && !speakers.length ? 'Фрагментов' : 'Реплик'}: {record.transcript.length}</Badge>{(!record.audioId || speakers.length > 0) && <Badge variant="secondary" color="main">Спикеров: {speakers.length}</Badge>}</>}</div>;
 }

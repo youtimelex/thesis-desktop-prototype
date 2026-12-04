@@ -2,7 +2,10 @@ export type Source = 'microphone' | 'file' | 'conference';
 export type RecordStatus = 'ready' | 'processing' | 'uploading' | 'local' | 'upload-error' | 'processing-error';
 export type Operation = 'reprocess' | 'summary' | 'speakers';
 export type Phase = 'transcription' | 'summary' | 'speakers';
-export type Segment = { id: string; speaker: string; color: string; start: number; end: number; text: string };
+export type TranscriptWord = { from: number; to: number; start: number; end: number };
+export type TranscriptWordUpdate = { segmentId: string; text: string; words: TranscriptWord[] };
+// Word offsets point into text, and word times use the same timeline as the segment.
+export type Segment = { id: string; speaker: string; color: string; start: number; end: number; text: string; words?: TranscriptWord[] };
 export type Recording = {
   id: string;
   title: string;
@@ -19,7 +22,8 @@ export type Recording = {
   transcriptRevision: number;
   summaryRevision: number;
   materials: { transcript: boolean; summary: boolean };
-  processing?: { phase: Phase; progress?: number; ticks: number };
+  processing?: { phase: Phase; progress?: number; ticks: number; audioStart?: number };
+  processingError?: string;
   uploadProgress?: number;
   uploadRequested?: boolean;
   operation?: Operation;
@@ -28,8 +32,10 @@ export type Recording = {
   canManage?: boolean;
   canExport?: boolean;
   bridgeId?: string;
+  audioId?: string;
 };
-export type Draft = { id: string; title: string; seconds: number; paused: boolean; createdAt: string; areaId: string; server: string; folderId?: string | null };
+export type DraftTranscript = { chunks: number; seconds: number; segments: Segment[] };
+export type Draft = { id: string; title: string; seconds: number; paused: boolean; createdAt: string; areaId: string; server: string; folderId?: string | null; capture?: true; liveTranscript?: DraftTranscript };
 export type Workspace = { id: string; name: string; description: string; color: string; members: { name: string; role: string; email: string }[] };
 export type WorkspaceInvitationDraft = { email: string; name: string; status: 'not-sent' };
 export type CreatedWorkspace = Workspace & { server: string; owner: string; invitationDrafts?: WorkspaceInvitationDraft[] };

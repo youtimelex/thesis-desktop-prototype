@@ -59,7 +59,7 @@ test('published API shares quota across answers and dictation and fails closed',
     },
   });
   const status = await call(handler, 'status', '', '', published, 'GET');
-  assert.deepEqual(JSON.parse(status.output), { live: true });
+  assert.deepEqual(JSON.parse(status.output), { live: true, speakerDiarizationMaxBytes: 4_000_000 });
   const unconfigured = assistantApi({ live: true, remote: true, apiKey: 'fixture', send: () => assert.fail('Unexpected provider call') });
   assert.equal((await call(unconfigured, 'answer', JSON.stringify(question), 'application/json', published)).status, 503);
   const preflight = await call(handler, 'answer', '', '', published, 'OPTIONS');
@@ -189,6 +189,74 @@ test('dictation supplies bounded audio to the speech endpoint and returns only t
   const res = await call(handler, 'transcribe', 'audio fixture', 'audio/webm;codecs=opus');
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.output), { transcript: 'Две недели.' });
+});
+
+test('speaker recognition sends the whole WAV and returns labeled turns', async () => {
+  const audio = Buffer.alloc(2_500_000);
+  const handler = assistantApi({ live: true, apiKey: 'fixture', send: async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions');
+    assert.equal(options.body.get('model'), 'gpt-4o-transcribe-diarize');
+    assert.equal(options.body.get('response_format'), 'diarized_json');
+    assert.equal(options.body.get('chunking_strategy'), 'auto');
+    assert.equal(options.body.has('timestamp_granularities[]'), false);
+    assert.equal(options.body.get('file').size, audio.length);
+    return Response.json({ segments: [
+      { speaker: 'B', text: 'Во вторник.', start: 5.3, end: 6.1 },
+      { speaker: 'A', text: ' Когда встречаемся? ', start: 2, end: 5 },
+      { speaker: 'B', text: 'Недопустимый диапазон', start: 8, end: 7 },
+    ] });
+  } });
+  const res = await call(handler, 'transcribe?diarization=1', audio, 'audio/wav');
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.output), { turns: [
+    { speaker: 'A', text: 'Когда встречаемся?', start: 2, end: 5 },
+    { speaker: 'B', text: 'Во вторник.', start: 5.3, end: 6.1 },
+  ] });
+});
+
+test('recording transcription maps provider word times to the visible transcript', async () => {
+  const handler = assistantApi({ live: true, apiKey: 'fixture', send: async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions');
+    assert.equal(options.body.get('model'), 'whisper-1');
+    assert.equal(options.body.get('language'), 'ru');
+    assert.equal(options.body.get('response_format'), 'verbose_json');
+    assert.deepEqual(options.body.getAll('timestamp_granularities[]'), ['word']);
+    return Response.json({
+      text: ' «Две, две недели». ',
+      words: [
+        { word: 'две', start: 0.1, end: 0.2 },
+        { word: 'две', start: 0.25, end: 0.45 },
+        { word: 'недели', start: 0.6, end: 0.9 },
+      ],
+    });
+  } });
+  const res = await call(handler, 'transcribe?timestamps=word', 'audio fixture', 'audio/wav');
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.output), { transcript: '«Две, две недели».', words: [
+    { from: 1, to: 4, start: 0.1, end: 0.2 },
+    { from: 6, to: 9, start: 0.25, end: 0.45 },
+    { from: 10, to: 16, start: 0.6, end: 0.9 },
+  ] });
+});
+
+test('recording transcription returns text on a vocabulary mismatch or unavailable timing model', async () => {
+  const mismatch = assistantApi({ live: true, apiKey: 'fixture', send: async () => Response.json({
+    text: 'Две недели.', words: [{ word: 'Три', start: 0.1, end: 0.2 }, { word: 'недели', start: 0.3, end: 0.4 }],
+  }) });
+  const res = await call(mismatch, 'transcribe?timestamps=word', 'audio fixture', 'audio/wav');
+  assert.deepEqual(JSON.parse(res.output), { transcript: 'Две недели.' });
+
+  const models = [];
+  const unavailable = assistantApi({ live: true, apiKey: 'fixture', send: async (_url, options) => {
+    const model = options.body.get('model');
+    models.push(model);
+    return model === 'whisper-1' ? Response.json({ error: { code: 'model_not_found' } }, { status: 404 })
+      : Response.json({ text: 'Две недели.' });
+  } });
+  const plain = await call(unavailable, 'transcribe?timestamps=word', 'audio fixture', 'audio/wav');
+  assert.equal(plain.status, 200);
+  assert.deepEqual(JSON.parse(plain.output), { transcript: 'Две недели.' });
+  assert.deepEqual(models, ['whisper-1', 'gpt-transcribe']);
 });
 
 test('disabled or cross-origin requests never call the provider', async () => {

@@ -8,7 +8,7 @@ import { assistantSkills, useAssistantDraftTools } from './AssistantDraftTools.t
 import './record-history.css';
 import './assistant-list.css';
 import { OWNER } from './fixtures.ts';
-import { areaAvailable, areaName, canRead, dateLabel, dialogMatchesSearch, dialogTitle, isAssistantPickerTrigger, isOnServer, pluralRecords, recordDialogs, recordInSourceScope, scopeLabel, scopeMaterials, scopeRecords, sourceError, sourceSnapshot, turnAccessible, usedSources, visibleDialogs, workspaceList } from './model.ts';
+import { areaAvailable, areaName, canRead, dateLabel, dialogMatchesSearch, dialogTitle, isAssistantPickerTrigger, isMaterialSource, pluralRecords, recordDialogs, recordInSourceScope, scopeLabel, scopeMaterials, scopeRecords, sourceError, sourceSnapshot, turnAccessible, usedSources, visibleDialogs, workspaceList } from './model.ts';
 import { useNav } from './navigation.tsx';
 import { useStore } from './store.tsx';
 import { liveModel } from './assistantApi.ts';
@@ -93,7 +93,7 @@ function SourcePicker({ dialog, open, onClose, onOpenPinnedRecord }: {
   const locked = dialog.turns.length > 0 || Boolean(dialog.recordContextId);
   useEffect(() => { if (open) { setScope({ ...dialog.scope, recordIds: [...dialog.scope.recordIds] }); setQuery(''); } }, [open, dialog.id]);
   const selected = scope.mode === 'auto' ? scopeRecords(state, scope).map(r => r.id) : scope.recordIds;
-  const candidates = state.records.filter(r => canRead(state, r) && isOnServer(r) && recordInSourceScope(r, scope));
+  const candidates = state.records.filter(r => canRead(state, r) && isMaterialSource(r) && recordInSourceScope(r, scope));
   const shown = candidates.filter(r => r.title.toLocaleLowerCase('ru-RU').includes(query.toLocaleLowerCase('ru-RU')));
   const searching = Boolean(query.trim());
   const shownAvailable = shown.filter(sourceSnapshot);
@@ -188,7 +188,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   const matchingDialogs = dialogs.filter(d => dialogMatchesSearch(state, d, query));
   const dialog = state.dialogs.find(d => d.id === id && d.server === state.server?.address && d.owner === OWNER);
   const pinnedRecordId = dialog?.scope.mode === 'explicit' && dialog.scope.recordIds.length === 1 ? dialog.scope.recordIds[0] : undefined;
-  const pinnedRecord = state.records.find(record => record.id === pinnedRecordId && canRead(state, record) && isOnServer(record));
+  const pinnedRecord = state.records.find(record => record.id === pinnedRecordId && canRead(state, record) && isMaterialSource(record));
   const liveReplies = assistantApiEnabled && Boolean(dialog);
   const modelName = liveReplies ? liveModel : demoModelName;
   const menuDialogs = dialog && !dialogs.some(d => d.id === dialog.id) ? [dialog, ...dialogs] : dialogs;
@@ -335,7 +335,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
     if (dialog) dispatch({ type: 'update-dialog', id: dialog.id, patch: { skill }, now: Date.now() });
   };
   const sourceRecords = dialog && !dictation ? (sourcesLocked ? scopeRecords(state, dialog.scope).filter(sourceSnapshot)
-    : state.records.filter(record => canRead(state, record) && isOnServer(record) && recordInSourceScope(record, dialog.scope) && sourceSnapshot(record))) : [];
+    : state.records.filter(record => canRead(state, record) && isMaterialSource(record) && recordInSourceScope(record, dialog.scope) && sourceSnapshot(record))) : [];
   const draftTools = useAssistantDraftTools({
     draft: dialog?.draft ?? '',
     records: sourceRecords,
@@ -415,7 +415,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
     </VButton>;
   };
 
-  const unavailableMessage = embedded && invalid ? linkedRecord && !isOnServer(linkedRecord) ? 'Вопрос можно отправить после загрузки записи и появления текста.' : 'Для этой записи пока нет доступного текста.' : invalid && sourcesLocked ? `${invalid.replace(/\s*Измените (?:источники|выбор записей)\./, '')} Чтобы выбрать другие источники, начните новый диалог.` : invalid;
+  const unavailableMessage = embedded && invalid ? linkedRecord && !isMaterialSource(linkedRecord) ? linkedRecord.audioId ? 'Вопрос можно отправить после появления транскрипции.' : 'Вопрос можно отправить после загрузки записи и появления текста.' : 'Для этой записи пока нет доступного текста.' : invalid && sourcesLocked ? `${invalid.replace(/\s*Измените (?:источники|выбор записей)\./, '')} Чтобы выбрать другие источники, начните новый диалог.` : invalid;
   const chatComposer = dialog ? <>
         <div>
           {origin && <div className="composer-context">

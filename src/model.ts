@@ -1,10 +1,17 @@
 import { OWNER, SERVER, WORKSPACES } from './fixtures.ts';
-import type { AppState, AssistantDialog, CreatedWorkspace, Draft, Filters, Folder, ListScope, Meeting, Operation, Recording, Scope, Segment, Settings, Snapshot, Turn, WorkspaceInvitationDraft } from './types.ts';
+import type { AppState, AssistantDialog, CreatedWorkspace, Draft, Filters, Folder, ListScope, Meeting, Operation, Recording, Scope, Segment, Settings, Snapshot, TranscriptWordUpdate, Turn, WorkspaceInvitationDraft } from './types.ts';
 
 export const STORAGE_KEY = 'vinteo-thesis-desktop-vini-home-v1';
 export const DEFAULT_FILTERS: Filters = { areaId: 'all', source: 'all', status: 'all', folderId: 'all', sort: 'newest', query: '', scroll: 0 };
 export const SOURCE_NAMES = { microphone: 'Диктофон', file: 'Файл', conference: 'ВКС' };
 export const OPERATION_NAMES = { reprocess: 'Переобработать запись', summary: 'Пересоздать резюме', speakers: 'Идентифицировать спикеров' };
+export const UNKNOWN_SPEAKER = 'Фрагмент';
+
+export function recordSpeakers(record: Recording) {
+  const names = new Set(record.transcript.map(segment => segment.speaker));
+  if (record.audioId) names.delete(UNKNOWN_SPEAKER);
+  return [...names];
+}
 
 export function workspaceList(state: AppState) {
   if (!state.server) return [];
@@ -29,9 +36,10 @@ export function formatTime(seconds: number) { const s = Math.max(0, Math.floor(s
 export function formatDuration(seconds: number | null) { if (seconds === null) return '—'; if (seconds < 60) return `${Math.floor(seconds)} сек`; const m = Math.round(seconds / 60); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ''}`; }
 export function dateLabel(date: string, withTime = true) { const d = new Date(date); return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}${withTime ? `, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}`; }
 export function defaultDraftTitle(now = new Date()) { return `Новая запись · ${now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; }
-export function isOnServer(record: Recording) { return ['ready', 'processing', 'processing-error'].includes(record.status); }
+export function isOnServer(record: Recording) { return !record.audioId && ['ready', 'processing', 'processing-error'].includes(record.status); }
+export function isMaterialSource(record: Recording) { return isOnServer(record) || Boolean(record.audioId && materialAvailable(record, 'transcript')); }
 export function isActive(record: Recording) { return record.status === 'processing' || record.status === 'uploading' || (record.status === 'ready' && Boolean(record.operation)); }
-export function isAttention(record: Recording) { return ['local', 'upload-error', 'processing-error'].includes(record.status); }
+export function isAttention(record: Recording) { return ['upload-error', 'processing-error'].includes(record.status) || (record.status === 'local' && !record.audioId); }
 export function waitingReason(settings: Settings) { return settings.network === 'offline' ? 'offline' : settings.wifiOnly && settings.network !== 'wifi' ? 'wifi' : undefined; }
 export function canRead(state: AppState, record: Recording) { return Boolean(state.server) && record.server === state.server!.address && (record.areaId === null || areaAvailable(state, record.areaId)); }
 export function canManage(state: AppState, record: Recording) { return record.canManage !== false && (!isOnServer(record) || (canRead(state, record) && state.settings.network !== 'offline')); }
@@ -58,6 +66,10 @@ export function versionNotice(record: Recording, material: 'summary' | 'transcri
   return affected ? record.status === 'processing-error' ? 'Предыдущая версия · обновление не завершено' : 'Предыдущая версия · обновляется' : undefined;
 }
 export function statusPresentation(record: Recording, settings: Settings) {
+  if (record.audioId && record.status === 'local') return { label: 'В этом браузере', tone: 'neutral', percent: undefined };
+  if (record.audioId && record.status === 'processing' && waitingReason(settings)) {
+    return { label: waitingReason(settings) === 'wifi' ? 'Ожидает Wi-Fi' : 'Ожидает подключения', tone: 'warning', percent: undefined };
+  }
   if (record.status === 'ready' && !record.operation) return { label: record.noSpeech ? 'Речь не обнаружена' : 'Обработано', tone: record.noSpeech ? 'neutral' : 'success', percent: undefined as number | undefined };
   if (record.status === 'local') return { label: !record.uploadRequested ? 'На устройстве' : waitingReason(settings) === 'offline' ? 'Ожидаем подключение' : waitingReason(settings) === 'wifi' ? 'Ожидаем Wi-Fi' : 'Готовим отправку', tone: 'warning', percent: undefined };
   if (record.status === 'upload-error') return { label: 'Не удалось отправить запись', tone: 'danger', percent: undefined };
@@ -90,12 +102,12 @@ export function materialPresentation(record: Recording, material: Material, sett
     if (previous) return { available, label: previous, title: '', description: '', tone: failed ? 'danger' : 'accent', notice: previous, retry: failed, pending: false };
     if (!isSummary && phase === 'transcription' && !record.operation && (record.status === 'processing' || failed)) {
       return failed
-        ? { available, label: `${readyLabel} · ошибка распознавания`, title: '', description: '', tone: 'danger', notice: 'Распознавание остановлено. Доступна распознанная часть.', retry: true, pending: false }
+        ? { available, label: `${readyLabel} · ошибка распознавания`, title: '', description: '', tone: 'danger', notice: record.processingError || 'Распознавание остановлено. Доступна распознанная часть.', retry: true, pending: false }
         : { available, label: `${readyLabel} · дополняется`, title: '', description: '', tone: 'accent', notice: 'Текст дополняется · по распознанной части', retry: false, pending: false };
     }
     if (!isSummary && phase === 'speakers' && (isActive(record) || failed)) {
       return failed
-        ? { available, label: `${readyLabel} · ошибка определения спикеров`, title: '', description: '', tone: 'danger', notice: 'Не удалось определить спикеров. Транскрипция сохранена.', retry: true, pending: false }
+        ? { available, label: `${readyLabel} · ошибка определения спикеров`, title: '', description: '', tone: 'danger', notice: record.processingError || 'Не удалось определить спикеров. Транскрипция сохранена.', retry: true, pending: false }
         : { available, label: `${readyLabel} · определяем спикеров`, title: '', description: '', tone: 'accent', notice: 'Определяем спикеров', retry: false, pending: false };
     }
     return { available, label: readyLabel, title: '', description: '', tone: 'neutral', retry: false, pending: false };
@@ -108,6 +120,10 @@ export function materialPresentation(record: Recording, material: Material, sett
   if (record.status === 'upload-error') return {
     available, label: 'Не удалось отправить запись', title: 'Не удалось отправить запись',
     description: 'Запись сохранена на устройстве. Материалы появятся после успешной отправки.', tone: 'danger', retry: true, pending: false,
+  };
+  if (record.audioId && record.status === 'local') return {
+    available, label: isSummary ? 'Резюме недоступно' : 'Транскрипция недоступна', title: 'Аудиозапись сохранена',
+    description: 'Запись можно прослушать в плеере.', tone: 'neutral', retry: false, pending: false,
   };
   if (record.status === 'local') {
     if (!record.uploadRequested) return {
@@ -129,7 +145,7 @@ export function materialPresentation(record: Recording, material: Material, sett
   if (failed) {
     if (phase === 'summary' && isSummary) return {
       available, label: 'Не удалось создать резюме', title: 'Не удалось создать резюме',
-      description: materialAvailable(record, 'transcript') ? 'Транскрипция сохранена и доступна.' : 'Запись сохранена. Транскрипция пока недоступна.',
+      description: record.processingError || (materialAvailable(record, 'transcript') ? 'Транскрипция сохранена и доступна.' : 'Запись сохранена. Транскрипция пока недоступна.'),
       tone: 'danger', retry: true, pending: false,
     };
     if (phase === 'summary') return {
@@ -144,14 +160,18 @@ export function materialPresentation(record: Recording, material: Material, sett
     return {
       available, label: isSummary ? 'Ожидает повтора распознавания' : 'Не удалось распознать речь',
       title: isSummary ? 'Транскрипция не готова' : 'Не удалось распознать речь',
-      description: isSummary ? 'Распознавание остановлено. Повторите его, чтобы подготовить резюме.' : 'Запись сохранена. Повторите распознавание, чтобы получить текст.',
+      description: record.processingError || (isSummary ? 'Распознавание остановлено. Повторите его, чтобы подготовить резюме.' : 'Запись сохранена. Повторите распознавание, чтобы получить текст.'),
       tone: 'danger', retry: true, pending: false,
     };
   }
   if (isActive(record)) {
+    if (record.audioId && waitingReason(settings)) {
+      const label = waitingReason(settings) === 'wifi' ? 'Ожидаем Wi-Fi' : 'Ожидаем подключения';
+      return { available, label, title: label, description: 'Аудио сохранено. Обработка продолжится при подключении.', tone: 'warning', retry: false, pending: false };
+    }
     if (phase === 'transcription') return {
       available, label: isSummary ? 'Ожидает транскрипции' : 'Распознаём речь', title: isSummary ? 'Ожидаем транскрипцию' : 'Распознаём речь',
-      description: isSummary ? 'После распознавания начнётся создание резюме.' : 'Текст с таймкодами появится по мере готовности.', tone: 'accent', retry: false, pending: true,
+      description: isSummary ? 'После распознавания начнётся создание резюме.' : record.audioId ? 'Текст появится по мере распознавания фрагментов.' : 'Текст с таймкодами появится по мере готовности.', tone: 'accent', retry: false, pending: true,
     };
     if (phase === 'summary' && isSummary) return {
       available, label: 'Создаём резюме', title: 'Создаём резюме',
@@ -172,13 +192,13 @@ export function materialPresentation(record: Recording, material: Material, sett
 
 /** The same phase-specific action and availability rules apply in every recovery surface. */
 export function retryPresentation(state: AppState, record: Recording): { label: string; reason?: string } | null {
-  if (!['local', 'upload-error', 'processing-error'].includes(record.status) || (record.status === 'local' && record.uploadRequested)) return null;
+  if (!['local', 'upload-error', 'processing-error'].includes(record.status) || (record.status === 'local' && (record.uploadRequested || record.audioId))) return null;
   const phase = record.processing?.phase ?? 'transcription';
   const label = record.status === 'local' ? 'Отправить запись' : record.status === 'upload-error' ? 'Повторить отправку' : phase === 'summary' ? 'Повторить создание резюме' : phase === 'speakers' ? 'Повторить определение спикеров' : 'Повторить распознавание';
   if (record.canManage === false) return { label, reason: 'Нет права изменять запись.' };
   if (record.server !== state.server?.address) return { label, reason: 'Подключитесь к исходному серверу записи.' };
   if (record.areaId && !areaAvailable(state, record.areaId)) return { label, reason: 'Пространство записи недоступно.' };
-  if (record.status === 'processing-error' && state.settings.network === 'offline') return { label, reason: 'Подключитесь к сети, чтобы повторить обработку.' };
+  if (record.status === 'processing-error' && (state.settings.network === 'offline' || (record.audioId && waitingReason(state.settings)))) return { label, reason: 'Подключитесь к сети, чтобы повторить обработку.' };
   const waiting = record.status !== 'processing-error' ? waitingReason(state.settings) : undefined;
   if (waiting) return { label, reason: waiting === 'wifi' ? 'Подключитесь к Wi-Fi, чтобы отправить запись.' : 'Подключитесь к сети, чтобы отправить запись.' };
   return { label };
@@ -196,10 +216,10 @@ function matchesLibraryEntry(title: string, date: string, query: string) {
 export function filterRecords(state: AppState, scope: ListScope, filters: Filters) {
   return visibleRecords(state).filter(r => {
     if (scope.kind !== 'all' && r.areaId !== (scope.areaId === 'legacy' ? null : scope.areaId)) return false;
-    if (scope.kind === 'folder' && (!isOnServer(r) || (scope.folderId === 'root' ? r.folderId !== null : r.folderId !== scope.folderId))) return false;
+    if (scope.kind === 'folder' && ((!r.audioId && !isOnServer(r)) || (scope.folderId === 'root' ? r.folderId !== null : r.folderId !== scope.folderId))) return false;
     if (filters.areaId !== 'all' && r.areaId !== filters.areaId) return false;
     if (filters.source !== 'all' && r.source !== filters.source) return false;
-    if (filters.folderId !== 'all' && (!isOnServer(r) || (filters.folderId === 'root' ? r.folderId !== null : r.folderId !== filters.folderId))) return false;
+    if (filters.folderId !== 'all' && ((!r.audioId && !isOnServer(r)) || (filters.folderId === 'root' ? r.folderId !== null : r.folderId !== filters.folderId))) return false;
     if (filters.status === 'ready' && (r.status !== 'ready' || Boolean(r.operation))) return false;
     if (filters.status === 'attention' && !isAttention(r)) return false;
     if (filters.status === 'processing' && !isActive(r)) return false;
@@ -292,7 +312,7 @@ export function draftDestinationAvailable(state: AppState, draft: Pick<Draft, 's
 
 function finishNoSpeech(record: Recording, now: number): Recording { return { ...record, status: 'ready', noSpeech: true, processing: undefined, operation: undefined, materials: { transcript: false, summary: false }, updatedAt: new Date(now).toISOString() }; }
 export function advanceRecord(record: Recording, settings: Settings, now: number): Recording {
-  if (record.frozen) return record;
+  if (record.frozen || record.audioId) return record;
   if (record.status === 'local' && record.uploadRequested) return waitingReason(settings) ? record : { ...record, status: 'uploading' };
   if (record.status === 'uploading') {
     if (waitingReason(settings)) return { ...record, status: 'local', uploadRequested: true };
@@ -315,7 +335,58 @@ export function advanceRecord(record: Recording, settings: Settings, now: number
   return { ...record, status: 'ready', summary, summaryRevision: record.transcriptRevision, processing: undefined, operation: undefined, materials: { transcript: true, summary: true }, updatedAt: new Date(now).toISOString() };
 }
 export function recordFromDraft(draft: Draft, id: string, state: AppState, now: number): Recording {
-  return { id, title: draft.title.trim() || defaultDraftTitle(new Date(now)), source: 'microphone', createdAt: new Date(now).toISOString(), duration: Math.max(1, draft.seconds), server: draft.server, areaId: draft.areaId, folderId: draft.folderId ?? null, status: waitingReason(state.settings) ? 'local' : 'uploading', uploadProgress: 0, uploadRequested: true, transcript: [], summary: '', transcriptRevision: 0, summaryRevision: 0, materials: { transcript: false, summary: false } };
+  const live = draft.capture && draft.liveTranscript && draft.liveTranscript.seconds <= draft.seconds + 0.00001
+    ? draft.liveTranscript : undefined;
+  const storage = draft.capture
+    ? { audioId: draft.id, status: 'processing' as const, processing: { phase: 'transcription' as const, progress: 0, ticks: 0, audioStart: live?.seconds } }
+    : { status: waitingReason(state.settings) ? 'local' as const : 'uploading' as const, uploadProgress: 0, uploadRequested: true };
+  return {
+    id, title: draft.title.trim() || defaultDraftTitle(new Date(now)), source: 'microphone',
+    createdAt: new Date(now).toISOString(), duration: draft.capture ? draft.seconds : Math.max(1, draft.seconds),
+    server: draft.server, areaId: draft.areaId, folderId: draft.folderId ?? null, ...storage,
+    transcript: live?.segments ?? [], summary: '', transcriptRevision: live?.segments.length ?? 0, summaryRevision: 0, materials: { transcript: Boolean(live?.segments.length), summary: false },
+  };
+}
+
+export type AudioMaterialEvent =
+  | { type: 'part'; index: number; count: number; segment?: Segment }
+  | { type: 'transcription-complete'; identifySpeakers?: boolean }
+  | { type: 'speakers-complete'; transcript?: Segment[] }
+  | { type: 'summary-complete'; summary: string }
+  | { type: 'error'; message: string };
+
+function applyAudioMaterial(record: Recording, event: AudioMaterialEvent, now: number): Recording {
+  const job = record.processing;
+  if (!record.audioId || record.status !== 'processing' || !job) return record;
+  if (event.type === 'error') {
+    return { ...record, status: 'processing-error', processingError: event.message.slice(0, 500) };
+  }
+  if (event.type === 'part' && job.phase === 'transcription' && event.index === job.ticks) {
+    const ticks = event.index + 1;
+    return {
+      ...record, processing: { ...job, ticks, progress: Math.round(ticks / event.count * 100) },
+      ...(event.segment ? { transcript: [...record.transcript, event.segment], transcriptRevision: record.transcriptRevision + 1,
+        materials: { ...record.materials, transcript: true } } : {}),
+    };
+  }
+  if (event.type === 'transcription-complete' && job.phase === 'transcription') {
+    return record.transcript.length
+      ? { ...record, processing: { phase: event.identifySpeakers ? 'speakers' : 'summary', ticks: 0 } }
+      : finishNoSpeech(record, now);
+  }
+  if (event.type === 'speakers-complete' && job.phase === 'speakers') {
+    const transcript = event.transcript ?? record.transcript;
+    return record.operation === 'speakers'
+      ? { ...record, transcript, status: 'ready', processing: undefined, processingError: undefined,
+        operation: undefined, updatedAt: new Date(now).toISOString() }
+      : { ...record, transcript, processing: { phase: 'summary', ticks: 0 } };
+  }
+  if (event.type === 'summary-complete' && job.phase === 'summary') {
+    return { ...record, status: 'ready', processing: undefined, processingError: undefined, operation: undefined,
+      summary: event.summary, summaryRevision: record.transcriptRevision,
+      materials: { ...record.materials, summary: true }, updatedAt: new Date(now).toISOString() };
+  }
+  return record;
 }
 export function meetingDuration(meeting: Meeting, now: number) { return Math.max(0, Math.floor(((meeting.pausedAt ?? meeting.endedAt ?? now) - meeting.startedAt - meeting.pausedMs - 10000) / 1000)); }
 export function meetingLabel(meeting: Meeting, offline = false) { return offline ? 'Нет связи · последнее состояние' : meeting.stage === 'connecting' ? 'Подключаем агента' : meeting.stage === 'waiting' ? 'Ожидаем допуска' : meeting.stage === 'recording' ? meeting.pausedAt ? 'Запись на паузе' : 'Идёт запись' : meeting.stage === 'error' ? 'Не удалось подключиться' : meeting.stage === 'cancelled' ? 'Подключение отменено' : 'Запись завершена'; }
@@ -336,8 +407,8 @@ export function sourceFolderAvailable(state: AppState, scope: Pick<Scope, 'areaI
 }
 export function scopeRecords(state: AppState, scope: Scope): Recording[] {
   if (!scopeAreaAvailable(state, scope.areaId) || !sourceFolderAvailable(state, scope)) return [];
-  if (scope.mode === 'explicit') return scope.recordIds.flatMap(id => { const r = state.records.find(r => r.id === id && canRead(state, r) && isOnServer(r)); return r ? [r] : []; });
-  return state.records.filter(r => canRead(state, r) && isOnServer(r) && recordInSourceScope(r, scope) && sourceSnapshot(r));
+  if (scope.mode === 'explicit') return scope.recordIds.flatMap(id => { const r = state.records.find(r => r.id === id && canRead(state, r) && isMaterialSource(r)); return r ? [r] : []; });
+  return state.records.filter(r => canRead(state, r) && isMaterialSource(r) && recordInSourceScope(r, scope) && sourceSnapshot(r));
 }
 export function sourceSnapshot(record: Recording): Snapshot | null {
   const summary = materialAvailable(record, 'summary') && !isStale(record);
@@ -470,7 +541,9 @@ export type Action =
   | { type: 'move-folder'; id: string; folderId: string | null }
   | { type: 'operation'; id: string; operation: Operation }
   | { type: 'retry-record'; id: string }
+  | { type: 'audio-material'; id: string; now: number; event: AudioMaterialEvent }
   | { type: 'edit-transcript'; id: string; segmentId: string; text: string; now: number }
+  | { type: 'attach-transcript-word-timings'; id: string; revision: number; timings: TranscriptWordUpdate[] }
   | { type: 'create-workspace'; id: string; name: string; server: string; invitationDrafts?: WorkspaceInvitationDraft[] }
   | { type: 'save-demo-members'; id:string; server:string; members:{name:string;email:string;role:string}[] }
   | { type: 'save-invitation-drafts'; id: string; server: string; invitationDrafts: WorkspaceInvitationDraft[] }
@@ -481,7 +554,7 @@ export type Action =
   | { type: 'create-draft'; draft: Draft }
   | { type: 'update-draft'; id: string; patch: Partial<Omit<Draft, 'id' | 'createdAt'>> }
   | { type: 'delete-draft'; id: string }
-  | { type: 'finish-draft'; id: string; recordId: string; now: number }
+  | { type: 'finish-draft'; id: string; recordId: string; now: number; audioSeconds?: number }
   | { type: 'import'; record: Recording }
   | { type: 'connect-meeting'; meeting: Meeting }
   | { type: 'pause-meeting'; id: string; now: number }
@@ -518,13 +591,37 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.folderId && (!folder || folder.server !== record.server || folder.areaId !== record.areaId)) return state;
       return updateRecord(r => ({ ...r, folderId: action.folderId }));
     }
-    case 'operation': return record && record.status === 'ready' && !record.operation && canManage(state, record) && (action.operation === 'reprocess' || materialAvailable(record, 'transcript')) ? updateRecord(r => ({ ...r, frozen: false, operation: action.operation, processing: { phase: action.operation === 'reprocess' ? 'transcription' : action.operation, progress: action.operation === 'summary' ? undefined : 0, ticks: 0 } })) : state;
+    case 'operation': {
+      if (!record || record.status !== 'ready' || record.operation || !canManage(state, record)) return state;
+      if (record.audioId) {
+        const operation = action.operation;
+        if (operation === 'reprocess' || !materialAvailable(record, 'transcript')) return state;
+        return updateRecord(r => ({ ...r, status: 'processing', operation, processing: { phase: operation, ticks: 0 } }));
+      }
+      return action.operation === 'reprocess' || materialAvailable(record, 'transcript') ? updateRecord(r => ({ ...r, frozen: false, operation: action.operation, processing: { phase: action.operation === 'reprocess' ? 'transcription' : action.operation, progress: action.operation === 'summary' ? undefined : 0, ticks: 0 } })) : state;
+    }
+    case 'audio-material': return state.authenticated && record?.server === state.server?.address
+      ? updateRecord(r => applyAudioMaterial(r, action.event, action.now)) : state;
     case 'retry-record': {
       if (!record || record.canManage === false || !['local', 'upload-error', 'processing-error'].includes(record.status) || record.server !== state.server?.address || (record.areaId && !areaAvailable(state, record.areaId))) return state;
+      if (record.audioId) return record.status === 'processing-error' && record.processing && !waitingReason(state.settings)
+        ? updateRecord(r => ({ ...r, status: 'processing', processingError: undefined })) : state;
       if (record.status === 'processing-error') return state.settings.network === 'offline' ? state : updateRecord(r => ({ ...r, frozen: false, status: 'processing', processing: { phase: r.processing?.phase ?? 'transcription', progress: r.processing?.phase === 'summary' ? undefined : 0, ticks: 0 } }));
       return updateRecord(r => ({ ...r, frozen: false, uploadRequested: true, status: waitingReason(state.settings) ? 'local' : 'uploading', uploadProgress: r.uploadProgress ?? 0 }));
     }
-    case 'edit-transcript': return record && canEditTranscript(state, record) && action.text.trim() && record.transcript.some(s => s.id === action.segmentId && s.text !== action.text.trim()) ? updateRecord(r => ({ ...r, transcript: r.transcript.map(s => s.id === action.segmentId ? { ...s, text: action.text.trim() } : s), transcriptRevision: r.transcriptRevision + 1, updatedAt: new Date(action.now).toISOString() })) : state;
+    case 'edit-transcript': return record && canEditTranscript(state, record) && action.text.trim() && record.transcript.some(s => s.id === action.segmentId && s.text !== action.text.trim()) ? updateRecord(r => ({ ...r, transcript: r.transcript.map(s => s.id === action.segmentId ? { ...s, text: action.text.trim(), words: undefined } : s), transcriptRevision: r.transcriptRevision + 1, updatedAt: new Date(action.now).toISOString() })) : state;
+    case 'attach-transcript-word-timings': {
+      if (!record?.audioId || !state.authenticated || !canManage(state, record) || record.server !== state.server?.address
+        || record.status !== 'ready' || record.operation || record.transcriptRevision !== action.revision) return state;
+      const bySegment = new Map(action.timings.map(timing => [timing.segmentId, timing]));
+      const transcript = record.transcript.map(segment => {
+        const timing = bySegment.get(segment.id);
+        return timing?.text === segment.text && timing.words.length && !segment.words?.length
+          ? { ...segment, words: timing.words } : segment;
+      });
+      return transcript.some((segment, index) => segment !== record.transcript[index])
+        ? updateRecord(r => ({ ...r, transcript })) : state;
+    }
     case 'create-workspace': {
       if (!state.authenticated || validateInvitationDrafts(action.invitationDrafts ?? []) || action.server !== state.server?.address || !action.id || ['personal', 'legacy', 'all', 'root'].includes(action.id) || WORKSPACES.some(w => w.id === action.id) || state.createdWorkspaces?.some(w => w.id === action.id) || validateWorkspace(state, action.name)) return state;
       const workspace: CreatedWorkspace = { id: action.id, name: action.name.trim().replace(/\s+/g, ' ').normalize('NFC'), description: '', color: '#72b6e9', members: [], invitationDrafts: normalizeInvitationDrafts(action.invitationDrafts ?? []), server: action.server, owner: OWNER };
@@ -573,7 +670,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'finish-draft': {
       const draft = state.drafts.find(d => d.id === action.id);
       if (!draft || !draftDestinationAvailable(state, draft)) return state;
-      return { ...state, records: [recordFromDraft(draft, action.recordId, state, action.now), ...state.records], drafts: state.drafts.filter(d => d.id !== draft.id) };
+      const seconds = draft.capture ? action.audioSeconds : draft.seconds;
+      if (seconds === undefined || !Number.isFinite(seconds) || (draft.capture && seconds <= 0)) return state;
+      return { ...state, records: [recordFromDraft({ ...draft, seconds }, action.recordId, state, action.now), ...state.records], drafts: state.drafts.filter(d => d.id !== draft.id) };
     }
     case 'import': return action.record.server === state.server?.address && action.record.areaId && areaAvailable(state, action.record.areaId) ? { ...state, records: [action.record, ...state.records] } : state;
     case 'connect-meeting': return state.settings.network === 'offline' || action.meeting.server !== state.server?.address || !areaAvailable(state, action.meeting.areaId) || state.meetings.some(m => m.server === action.meeting.server && m.url === action.meeting.url && ['connecting', 'waiting', 'recording'].includes(m.stage)) ? state : { ...state, meetings: [action.meeting, ...state.meetings], settings: { ...state.settings, agentName: action.meeting.agentName } };
@@ -673,7 +772,7 @@ export function reducer(state: AppState, action: Action): AppState {
         if (next !== r) changed = true;
         return next;
       });
-      const drafts = state.drafts.map(d => { if (d.paused) return d; changed = true; return { ...d, seconds: d.seconds + 1 }; });
+      const drafts = state.drafts.map(d => { if (d.paused || d.capture) return d; changed = true; return { ...d, seconds: d.seconds + 1 }; });
       const meetings = state.meetings.map(m => {
         if (m.server !== state.server?.address || state.settings.network === 'offline' || m.pausedAt || !['connecting', 'waiting', 'recording'].includes(m.stage)) return m;
         const elapsed = action.now - m.startedAt - m.pausedMs;

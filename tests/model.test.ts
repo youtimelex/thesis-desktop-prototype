@@ -12,6 +12,53 @@ const dialog = (s: AppState, id = 'dialog-decisions') => s.dialogs.find(d => d.i
 const all = { kind: 'all' as const };
 const tick = (s: AppState, count: number) => { for (let i = 0; i < count; i++) s = reducer(s, { type: 'tick', now: now + i * 1000 }); return s; };
 
+test('real dictaphone audio advances only on API results and keeps the recognised part on retry', () => {
+  const draft: Draft = { ...initialState().drafts[0], id: 'real-draft', capture: true };
+  let state = initialState();
+  state = reducer(state, { type: 'create-draft', draft });
+  const id = 'real-recording';
+  state = reducer(state, { type: 'finish-draft', id: draft.id, recordId: id, now, audioSeconds: 54 });
+  state = tick(state, 30);
+  assert.equal(rec(state, id).processing?.phase, 'transcription');
+  assert.equal(rec(state, id).processing?.ticks, 0);
+  assert.equal(rec(state, id).audioId, draft.id);
+  const first = { id: 'audio-0', speaker: 'Фрагмент', color: '', start: 0, end: 40, text: 'Утвердили план.' };
+  state = reducer(state, { type: 'audio-material', id, now, event: { type: 'part', index: 0, count: 2, segment: first } });
+  state = reducer(state, { type: 'audio-material', id, now, event: { type: 'error', message: 'Сбой распознавания.' } });
+  assert.equal(rec(state, id).status, 'processing-error');
+  assert.equal(materialAvailable(rec(state, id), 'transcript'), true);
+  state = reducer(state, { type: 'retry-record', id });
+  assert.equal(rec(state, id).processing?.ticks, 1);
+  assert.deepEqual(rec(state, id).transcript, [first]);
+  const second = { ...first, id: 'audio-1', start: 40, end: 54, text: 'Подготовить список к пятнице.' };
+  state = reducer(state, { type: 'audio-material', id, now, event: { type: 'part', index: 1, count: 2, segment: second } });
+  state = reducer(state, { type: 'audio-material', id, now, event: { type: 'transcription-complete' } });
+  assert.equal(rec(state, id).processing?.phase, 'summary');
+  assert.equal(materialAvailable(rec(state, id), 'summary'), false);
+  state = reducer(state, { type: 'audio-material', id, now, event: { type: 'summary-complete', summary: 'План утверждён.' } });
+  assert.equal(rec(state, id).status, 'ready');
+  assert.equal(sourceSnapshot(rec(state, id))?.text, 'План утверждён.');
+  assert.equal(materialAvailable(rec(state, id), 'summary'), true);
+});
+
+test('adding word timings to a saved dictaphone record preserves materials and respects transcript edits', () => {
+  const initial = initialState();
+  const segment = { id: 'audio-0', speaker: 'Фрагмент', color: '', start: 0, end: 9, text: 'Утвердили план.' };
+  const record = { ...rec(initial), id: 'saved-audio', audioId: 'draft-id', transcript: [segment] };
+  const state = { ...initial, records: [record] };
+  const words = [{ from: 0, to: 9, start: 5.2, end: 5.8 }];
+  const action = {
+    type: 'attach-transcript-word-timings' as const, id: record.id, revision: record.transcriptRevision,
+    timings: [{ segmentId: segment.id, text: segment.text, words }],
+  };
+  const updated = reducer(state, action);
+  assert.deepEqual(rec(updated, record.id), { ...record, transcript: [{ ...segment, words }] });
+  const edited = reducer(updated, { type: 'edit-transcript', id: record.id, segmentId: segment.id, text: 'Уточнили план.', now });
+  assert.equal(rec(edited, record.id).transcript[0].words, undefined);
+  assert.equal(reducer(edited, action), edited);
+  assert.equal(reducer(state, { ...action, timings: [{ ...action.timings[0], text: 'Уже другой текст.' }] }), state);
+});
+
 test('assistant context ranks a broad scope and keeps every explicitly selected record within the text budget', () => {
   const base = dialog(initialState(), 'dialog-draft');
   const sources = Array.from({ length: 14 }, (_, index) => ({

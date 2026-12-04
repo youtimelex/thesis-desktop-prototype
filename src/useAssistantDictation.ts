@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { transcribeDictation, type AssistantConnection } from './assistantApi.ts';
+import { microphoneError, requestMicrophone, stopMicrophone, waveformLevel } from './microphone.ts';
 
 type Dictation =
   | { phase: 'starting' | 'processing' }
@@ -20,15 +21,10 @@ const formats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
 const waveformSize = 64;
 const sampleInterval = 48;
 
-function waveformLevel(rms: number) {
-  const decibels = 20 * Math.log10(rms);
-  return Math.max(0, Math.min(1, (decibels + 54) / 36));
-}
-
 function releaseMicrophone(recording: Recording) {
   window.clearTimeout(recording.deadline);
   if (recording.frame !== undefined) cancelAnimationFrame(recording.frame);
-  recording.stream?.getTracks().forEach(track => track.stop());
+  stopMicrophone(recording.stream);
   recording.stream = undefined;
   void recording.context?.close().catch(() => undefined);
   recording.context = undefined;
@@ -112,9 +108,9 @@ export function useAssistantDictation(dialogId: string | undefined, connection: 
     } catch { /* Capture can run without a waveform. */ }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+      const stream = await requestMicrophone();
       if (!isCurrent()) {
-        stream.getTracks().forEach(track => track.stop());
+        stopMicrophone(stream);
         return;
       }
       recording.stream = stream;
@@ -184,10 +180,7 @@ export function useAssistantDictation(dialogId: string | undefined, connection: 
         recording.frame = requestAnimationFrame(measure);
       } catch { /* Recording continues without the waveform. */ }
     } catch (cause) {
-      const name = cause instanceof Error ? cause.name : '';
-      fail(name === 'NotAllowedError' ? 'Доступ к микрофону отклонён. Разрешите его для этой страницы.'
-        : name === 'NotFoundError' ? 'Микрофон не найден. Подключите его и попробуйте ещё раз.'
-        : 'Не удалось включить микрофон. Проверьте, что он доступен.');
+      fail(microphoneError(cause));
     }
   }
 

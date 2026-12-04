@@ -3,13 +3,14 @@ import { snapshotsAccessible, type Action } from './model.ts';
 import { OWNER } from './fixtures.ts';
 import { assistantRequest } from './assistantContext.ts';
 import config from './assistantApiConfig.json' with { type: 'json' };
-import type { AppState, AssistantDialog, Turn } from './types.ts';
+import type { AppState, AssistantDialog, Recording, TranscriptWord, Turn } from './types.ts';
 
 const api = '/api/thesis-assistant';
 const publishedApi = `https://thesis-desktop-demo.vercel.app${api}`;
 export const liveModel = 'GPT-6.2 Sol';
 type ReplyEvent = Extract<Action, { type: 'api-reply' }>['event'];
-export type AssistantConnection = { base: string };
+export type AssistantConnection = { base: string; speakerDiarizationMaxBytes?: number; recorderRealtime?: boolean };
+export type SpeakerTurn = { speaker: string; text: string; start: number; end: number };
 
 function apiBase() {
   if (new URLSearchParams(location.search).get('preview') !== '1') return;
@@ -30,17 +31,36 @@ async function apiStatus({ base }: AssistantConnection, signal: AbortSignal) {
 export function useAssistantApi() {
   const [connection, setConnection] = useState<AssistantConnection>();
   useEffect(() => {
-    const base = apiBase();
-    if (!base) return;
     const controller = new AbortController();
-    void apiStatus({ base }, controller.signal).then(status => {
-      if (controller.signal.aborted) return;
-      if (status.live === true) setConnection({ base });
+    void connectAssistantApi(controller.signal).then(result => {
+      if (!controller.signal.aborted) setConnection(result);
     }).catch(() => { /* Static builds and ordinary previews use demo data. */ });
     return () => controller.abort();
   }, []);
 
   return { connection };
+}
+
+export async function connectAssistantApi(signal: AbortSignal): Promise<AssistantConnection | undefined> {
+  const base = apiBase();
+  if (!base) return;
+  const connection = { base };
+  const status = await apiStatus(connection, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+  if (status.live === true && status.configured !== false) {
+    const maxBytes = status.speakerDiarizationMaxBytes;
+    return { ...connection, recorderRealtime: status.recorderRealtime === true,
+      speakerDiarizationMaxBytes: Number.isSafeInteger(maxBytes) && maxBytes > 0 ? maxBytes : undefined };
+  }
+}
+
+class AssistantApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+export async function diarizeAudio(connection: AssistantConnection, audio: Blob, signal: AbortSignal): Promise<SpeakerTurn[]> {
+  const response = await post(connection, 'transcribe?diarization=1', audio, audio.type, signal);
+  const { turns } = await response.json();
+  return turns;
 }
 
 async function post({ base }: AssistantConnection, action: string, body: string | Blob, contentType: string, signal: AbortSignal) {
@@ -50,20 +70,73 @@ async function post({ base }: AssistantConnection, action: string, body: string 
   });
   if (!response.ok) {
     const result = await response.json().catch(() => null);
-    throw new Error(typeof result?.error === 'string' ? result.error : 'Сервис Ассистента недоступен.');
+    throw new AssistantApiError(typeof result?.error === 'string' ? result.error : 'Сервис Ассистента недоступен.', response.status);
   }
   return response;
 }
 
-export async function transcribeDictation(connection: AssistantConnection, audio: Blob, signal: AbortSignal): Promise<string> {
-  const response = await post(connection, 'transcribe', audio, audio.type, signal);
-  const { transcript } = await response.json();
+function transcriptionWords(text: string, value: unknown): TranscriptWord[] | undefined {
+  if (!Array.isArray(value) || !value.length || value.length > text.length) return;
+  const words: TranscriptWord[] = [];
+  let lastOffset = 0;
+  let lastEnd = 0;
+  for (const word of value) {
+    if (!word) return;
+    const { from, to, start, end } = word as TranscriptWord;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < lastOffset || to <= from || to > text.length
+      || !Number.isFinite(start) || !Number.isFinite(end) || start < lastEnd || end <= start) return;
+    words.push({ from, to, start, end });
+    lastOffset = to;
+    lastEnd = end;
+  }
+  return words;
+}
+
+async function requestTranscription(connection: AssistantConnection, audio: Blob, signal: AbortSignal, timed = false, livePreview = false) {
+  const path = timed ? 'transcribe?timestamps=word' + (livePreview ? '&preview=1' : '') : 'transcribe';
+  const response = await post(connection, path, audio, audio.type, signal);
+  const { transcript, words } = await response.json();
   if (typeof transcript !== 'string' || !transcript.trim()) throw new Error('Речь не распознана. Попробуйте ещё раз.');
-  return transcript;
+  return { text: transcript, words: timed ? transcriptionWords(transcript, words) : undefined };
+}
+
+export async function transcribeDictation(connection: AssistantConnection, audio: Blob, signal: AbortSignal): Promise<string> {
+  return (await requestTranscription(connection, audio, signal)).text;
 }
 
 async function streamReply(connection: AssistantConnection, dialog: AssistantDialog, turn: Turn, signal: AbortSignal, emit: (event: ReplyEvent) => void) {
-  const response = await post(connection, 'answer', JSON.stringify(assistantRequest(dialog, turn)), 'application/json', signal);
+  return readReply(connection, assistantRequest(dialog, turn), signal, emit);
+}
+
+export async function transcribeAudioPart(connection: AssistantConnection, audio: Blob, signal: AbortSignal, livePreview = false) {
+  try { return await requestTranscription(connection, audio, signal, true, livePreview); }
+  catch (error) {
+    if (error instanceof AssistantApiError && error.status === 422) return undefined;
+    throw error;
+  }
+}
+
+export async function summarizeAudioText(connection: AssistantConnection, record: Pick<Recording, 'id' | 'title'>,
+  text: string, finalSummary: boolean, signal: AbortSignal) {
+  const question = finalSummary
+    ? 'Подготовь резюме записи на русском в Markdown. Кратко изложи главное и выдели явно принятые решения и следующие шаги. Указывай исполнителей и сроки, только если они есть в тексте. Пропусти разделы, для которых в источнике нет сведений.'
+    : 'Выдели факты и договорённости из части записи для последующего общего резюме. Сохрани явно названных исполнителей и сроки. Пиши кратко, не добавляй сведений.';
+  let summary = '';
+  await readReply(connection, {
+    question,
+    sources: [{ recordId: record.id, title: record.title, material: 'transcript', text }],
+    attachments: [],
+    history: [],
+  }, signal, event => {
+    if (event.type === 'delta') summary += event.text;
+    if (event.type === 'error') throw new Error(event.error);
+  });
+  if (!summary.trim()) throw new Error('Сервис вернул пустое резюме.');
+  return summary.trim();
+}
+
+async function readReply(connection: AssistantConnection, input: unknown, signal: AbortSignal, emit: (event: ReplyEvent) => void) {
+  const response = await post(connection, 'answer', JSON.stringify(input), 'application/json', signal);
   if (!response.headers.get('content-type')?.includes('application/x-ndjson') || !response.body) {
     throw new Error('Сервер не вернул поток ответа.');
   }

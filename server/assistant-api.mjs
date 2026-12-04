@@ -56,6 +56,32 @@ async function readBody(req, limit) {
 
 const hasText = (value, max) => typeof value === 'string' && value.length <= max && Boolean(value.trim());
 
+const speechCharacters = text => [...text.matchAll(/[\p{L}\p{N}]\p{M}*/gu)];
+const normalizeSpeech = text => text.normalize('NFC').toLocaleLowerCase('ru');
+
+function transcriptWordRanges(text, words) {
+  if (!Array.isArray(words) || !words.length) return;
+  const characters = speechCharacters(text);
+  const ranges = [];
+  let cursor = 0;
+  let lastEnd = 0;
+  for (const timing of words) {
+    if (typeof timing?.word !== 'string') return;
+    const charactersInWord = speechCharacters(timing.word);
+    if (!charactersInWord.length) continue;
+    const corresponding = characters.slice(cursor, cursor + charactersInWord.length);
+    if (normalizeSpeech(corresponding.map(match => match[0]).join('')) !== normalizeSpeech(charactersInWord.map(match => match[0]).join(''))) return;
+    cursor += charactersInWord.length;
+    const { start, end } = timing;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < lastEnd || end <= start) continue;
+    const first = corresponding[0];
+    const last = corresponding.at(-1);
+    ranges.push({ from: first.index, to: last.index + last[0].length, start, end });
+    lastEnd = end;
+  }
+  if (cursor === characters.length && ranges.length) return ranges;
+}
+
 function answerInput(body) {
   let data;
   try { data = JSON.parse(body.toString('utf8')); }
@@ -109,7 +135,7 @@ async function* responseEvents(body) {
   }
 }
 
-export function assistantApi({ live, apiKey, remote = false, reserveQuota, send = fetch, reportError = writeOpenAIError }) {
+export function assistantApi({ live, apiKey, remote = false, recorderRealtime = false, reserveQuota, send = fetch, reportError = writeOpenAIError }) {
   const active = new Set();
 
   async function checkQuota(req, signal, diagnostic) {
@@ -153,8 +179,65 @@ export function assistantApi({ live, apiKey, remote = false, reserveQuota, send 
     throw new ApiError(502, 'OpenAI не принял запрос. Проверьте настройки API.', 'openai_http_error');
   }
 
+  async function transcribe(audio, contentType, extension, withTimestamps, signal, diagnostic) {
+    const form = new FormData();
+    form.set('file', new Blob([audio], { type: contentType }), `dictation.${extension}`);
+    if (withTimestamps) {
+      form.set('model', 'whisper-1');
+      form.set('language', 'ru');
+      form.set('response_format', 'verbose_json');
+      form.set('timestamp_granularities[]', 'word');
+    } else {
+      form.set('model', 'gpt-transcribe');
+      form.set('languages[]', 'ru');
+    }
+
+    let result;
+    try {
+      result = await provider('audio/transcriptions', form, signal, diagnostic);
+    } catch (error) {
+      // Older API projects may no longer have access to the word-timing model.
+      if (!withTimestamps || !(error instanceof ApiError) || ![400, 403, 404].includes(diagnostic.openaiStatus) || signal.aborted) throw error;
+      delete diagnostic.openaiStatus;
+      delete diagnostic.openaiRequestId;
+      delete diagnostic.openaiErrorCode;
+      return transcribe(audio, contentType, extension, false, signal, diagnostic);
+    }
+
+    diagnostic.stage = 'transcription_body';
+    const { text, words } = await result.json();
+    if (!hasText(text, 6000) || /^\[\s*(?:blank_audio|silence)\s*\]$/i.test(text.trim())) {
+      throw new ApiError(422, 'Речь не распознана. Попробуйте ещё раз.', 'no_transcript');
+    }
+    const transcript = text.trim();
+    return { transcript, words: withTimestamps ? transcriptWordRanges(transcript, words) : undefined };
+  }
+
+  // Keep the entire recording in one request so its speaker labels share one timeline.
+  const speakerDiarizationMaxBytes = remote ? 4_000_000 : 24_000_000;
+
+  async function diarize(audio, contentType, extension, signal, diagnostic) {
+    const form = new FormData();
+    form.set('file', new Blob([audio], { type: contentType }), `recording.${extension}`);
+    form.set('model', 'gpt-4o-transcribe-diarize');
+    form.set('language', 'ru');
+    form.set('response_format', 'diarized_json');
+    form.set('chunking_strategy', 'auto');
+
+    const result = await provider('audio/transcriptions', form, signal, diagnostic);
+    diagnostic.stage = 'diarization_body';
+    const { segments } = await result.json();
+    const turns = Array.isArray(segments) ? segments
+      .filter(turn => turn && hasText(turn.speaker, 128) && hasText(turn.text, 60_000)
+        && Number.isFinite(turn.start) && Number.isFinite(turn.end) && turn.start >= 0 && turn.end > turn.start)
+      .map(({ speaker, text, start, end }) => ({ speaker, text: text.trim(), start, end }))
+      .sort((a, b) => a.start - b.start) : [];
+    if (!turns.length) throw new ApiError(422, 'Не удалось определить спикеров по этому аудио.', 'no_speaker_turns');
+    return { turns };
+  }
+
   return async (req, res, next) => {
-    const path = req.url?.split('?')[0] ?? '';
+    const [path = '', query = ''] = (req.url ?? '').split('?');
     if (!path.startsWith(prefix)) return next();
     const action = path.slice(prefix.length);
     const requestOrigin = req.headers.origin;
@@ -172,43 +255,43 @@ export function assistantApi({ live, apiKey, remote = false, reserveQuota, send 
         || req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'API доступен локальному прототипу.' });
     const configured = live && Boolean(apiKey) && (!remote || typeof reserveQuota === 'function');
     if (action === 'status' && req.method === 'GET') {
-      return json(res, 200, remote ? { live: configured } : { live, configured });
+      return json(res, 200, {
+        ...(remote ? { live: configured } : { live, configured }),
+        ...(configured ? { speakerDiarizationMaxBytes } : {}),
+        ...(configured && recorderRealtime ? { recorderRealtime: true } : {}),
+      });
     }
     if (!['answer', 'transcribe'].includes(action) || req.method !== 'POST') return json(res, 404, { error: 'Действие не найдено.' });
     if (!remote && requestOrigin !== origin) return json(res, 403, { error: 'Запрос должен идти из локального прототипа.' });
     if (!configured) return json(res, 503, { error: 'Сервис Ассистента недоступен.' });
-    if (!remote && active.has(action)) return json(res, 429, { error: 'Дождитесь завершения предыдущего запроса.' });
-
-    const diagnostic = { requestId: randomUUID(), operation: action };
+    const params = new URLSearchParams(query);
+    // Finishing a recording can start final processing while a cancelled preview unwinds.
+    const slot = action === 'transcribe' && params.get('preview') === '1' ? 'live-transcription' : action;
+    if (!remote && active.has(slot)) return json(res, 429, { error: 'Дождитесь завершения предыдущего запроса.' });
+    const withSpeakers = action === 'transcribe' && params.get('diarization') === '1';
+    const diagnostic = { requestId: randomUUID(), operation: action, ...(withSpeakers ? { mode: 'diarization' } : {}) };
     const started = performance.now();
     res.setHeader('X-Request-Id', diagnostic.requestId);
     const controller = new AbortController();
-    const timeout = AbortSignal.timeout(action === 'answer' ? 120_000 : 45_000);
+    const timeout = AbortSignal.timeout(action === 'answer' || withSpeakers ? 120_000 : 45_000);
     const signal = AbortSignal.any([controller.signal, timeout]);
     const close = () => controller.abort();
     const onTimeout = () => { if (!req.complete) req.destroy(); };
     res.on('close', close);
     timeout.addEventListener('abort', onTimeout, { once: true });
-    if (!remote) active.add(action);
+    if (!remote) active.add(slot);
     try {
       const contentType = req.headers['content-type']?.split(';')[0];
       if (action === 'transcribe') {
         const extension = audioExtensions.get(contentType);
         if (!extension) throw new ApiError(415, 'Формат записи не поддерживается.');
-        const audio = await readBody(req, 2_000_000);
+        const audio = await readBody(req, withSpeakers ? speakerDiarizationMaxBytes : 2_000_000);
         if (!audio.length) throw new ApiError(400, 'Запись пуста.');
         await checkQuota(req, signal, diagnostic);
-        const form = new FormData();
-        form.set('model', 'gpt-transcribe');
-        form.append('languages[]', 'ru');
-        form.set('file', new Blob([audio], { type: contentType }), `dictation.${extension}`);
-        const result = await provider('audio/transcriptions', form, signal, diagnostic);
-        diagnostic.stage = 'transcription_body';
-        const { text } = await result.json();
-        if (!hasText(text, 6000) || /^\[\s*(?:blank_audio|silence)\s*\]$/i.test(text.trim())) {
-          throw new ApiError(422, 'Речь не распознана. Попробуйте ещё раз.', 'no_transcript');
-        }
-        json(res, 200, { transcript: text.trim() });
+        const result = withSpeakers
+          ? await diarize(audio, contentType, extension, signal, diagnostic)
+          : await transcribe(audio, contentType, extension, params.get('timestamps') === 'word', signal, diagnostic);
+        json(res, 200, result);
         return;
       }
 
@@ -292,7 +375,7 @@ export function assistantApi({ live, apiKey, remote = false, reserveQuota, send 
       res.off('close', close);
       timeout.removeEventListener('abort', onTimeout);
       controller.abort();
-      if (!remote) active.delete(action);
+      if (!remote) active.delete(slot);
     }
   };
 }

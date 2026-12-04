@@ -1,9 +1,11 @@
-import { Alert, AlertDescription, Button as VButton, FieldGroup, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@vini-ds/ui';
+import { Alert, AlertDescription, Button as VButton, FieldGroup, LiveWaveform, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@vini-ds/ui';
 import { Input, type DialogPopupProps } from '@vini-ds/ui';
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
-import { areaAvailable, areaName, dateLabel, draftDestinationAvailable, formatTime, meetingDuration, meetingLabel, normalizeMeetingUrl, waitingReason } from './model.ts';
+import { areaAvailable, areaName, dateLabel, formatTime, meetingDuration, meetingLabel, normalizeMeetingUrl, waitingReason } from './model.ts';
 import { backLabel, useNav } from './navigation.tsx';
 import { usePlayback, Signal } from './playback.tsx';
+import { RecorderWaveform } from './RecorderWaveform.tsx';
+import { RecorderTranscript } from './RecorderTranscript.tsx';
 import RecordPage from './RecordPage.tsx';
 import { useStore } from './store.tsx';
 import { AreaPicker, Badge, Button, Confirm, Empty, Field, Icon, Modal, Select } from './ui.tsx';
@@ -91,7 +93,7 @@ export function MeetingDialog({ open, onClose, initialArea, initialTitle = '', i
 }
 
 export function RecorderPage({ id }: { id: string }) {
-  const { state, dispatch, notify } = useStore(); const { go } = useNav(); const { pause } = usePlayback();
+  const { state, dispatch } = useStore(); const { go, recorder } = useNav(); const { pause } = usePlayback();
   const [restart, setRestart] = useState(false);
   const draft = state.drafts.find(d => d.id === id);
   useEffect(() => { pause(); }, [id]);
@@ -101,32 +103,44 @@ export function RecorderPage({ id }: { id: string }) {
   const selectedFolder = draft.folderId ? folders.find(f => f.id === draft.folderId) : undefined;
   const folderMissing = Boolean(draft.folderId && !selectedFolder);
   const rootLabel = draft.areaId === 'personal' ? 'Без папки' : 'В корне пространства';
-  const finish = () => {
-    if (!draftDestinationAvailable(state, draft)) { notify('Выберите доступное место отправки.'); return; }
-    const recordId = crypto.randomUUID(); dispatch({ type: 'finish-draft', id, recordId, now: Date.now() }); go({ page: 'record', id: recordId, section: 'summary' }, true); notify('Запись добавлена');
-  };
-  const restartRecording = () => { dispatch({ type: 'update-draft', id, patch: { seconds: 0, paused: false } }); setRestart(false); };
-  return <div className="page-scroll"><div className="recorder-layout" data-testid="recorder-page"><h1 className="sr-only">Диктофон</h1>
-    <div className="recorder-card"><div className={`recording-status${draft.paused ? ' is-paused' : ''}`}><i />{draft.paused ? 'Запись на паузе' : 'Идёт запись'}</div><div className="recorder-signal"><Signal large paused={draft.paused} /></div><div className="recorder-time">{formatTime(draft.seconds)}</div><p className="recorder-caption">Демонстрация · звук не записывается</p>
-      <FieldGroup className="recorder-fields creation-form-fields"><Field label="Название записи"><Input data-vini-input="true" aria-label="Название записи" value={draft.title} onChange={e => dispatch({ type: 'update-draft', id, patch: { title: e.target.value } })} maxLength={120} /></Field><AreaPicker value={draft.areaId} destinationServer={draft.server} local showAudience={false} onChange={areaId => dispatch({ type: 'update-draft', id, patch: { areaId, folderId: null, server: state.server!.address } })} /><Field label="Папка после отправки" hint={!areaReady ? "Выберите доступное пространство." : folderMissing ? "Выберите доступную папку или корень." : undefined}><Select label="Папка после отправки" disabled={!areaReady} value={folderMissing ? '__unavailable' : draft.folderId ?? 'root'} options={[...(folderMissing ? [{ value: '__unavailable', label: 'Папка недоступна', disabled: true }] : []), { value: 'root', label: rootLabel }, ...folders.map(f => ({ value: f.id, label: f.name }))]} onChange={folderId => dispatch({ type: 'update-draft', id, patch: { folderId: folderId === 'root' ? null : folderId } })} /></Field></FieldGroup>
+  const starting = recorder.capture?.phase === 'starting';
+  const busy = starting || recorder.busy || recorder.capture?.phase === 'saving';
+  const analyser = !draft.paused && !busy ? recorder.capture?.analyser : undefined;
+  const status = starting ? 'Подключаем микрофон…' : busy ? 'Сохраняем аудио…'
+    : draft.paused ? draft.capture && !draft.seconds ? 'Микрофон выключен' : 'Запись на паузе' : 'Идёт запись';
+  const pauseLabel = draft.paused ? draft.capture && !draft.seconds ? 'Включить микрофон' : 'Продолжить' : 'Пауза';
+  const folderLabel = draft.capture ? 'Папка' : 'Папка после отправки';
+  const restartRecording = () => { recorder.restart(draft); setRestart(false); };
+  return <div className="page-scroll"><div className="recorder-layout dictaphone-layout" data-testid="recorder-page"><h1 className="sr-only">Диктофон</h1>
+    <div className="recorder-card">
+      <div className={`recording-status${draft.paused || busy ? ' is-paused' : ''}`} role="status"><i />{status}</div>
+      <div className="recorder-signal recorder-microphone-signal">{draft.capture
+        ? <RecorderWaveform key={id} analyser={analyser} />
+        : <LiveWaveform active={!draft.paused} level={0.55} size="lg" color="accent" />}</div>
+      <div className="recorder-time" role="timer">{formatTime(draft.seconds)}</div>
+      <p className="recorder-caption">{draft.capture ? 'Аудио сохраняется в браузере. OpenAI распознаёт речь по ходу записи.' : 'Демонстрация · звук не записывается'}</p>
+      {recorder.error && <Alert className="recorder-error" variant="destructive"><AlertDescription>{recorder.error}</AlertDescription></Alert>}
+      {draft.capture && <RecorderTranscript draft={draft} />}
+      <FieldGroup className="recorder-fields creation-form-fields"><Field label="Название записи"><Input data-vini-input="true" aria-label="Название записи" value={draft.title} onChange={e => dispatch({ type: 'update-draft', id, patch: { title: e.target.value } })} maxLength={120} /></Field><AreaPicker value={draft.areaId} destinationServer={draft.server} local showAudience={false} onChange={areaId => dispatch({ type: 'update-draft', id, patch: { areaId, folderId: null, server: state.server!.address } })} /><Field label={folderLabel} hint={!areaReady ? "Выберите доступное пространство." : folderMissing ? "Выберите доступную папку или корень." : undefined}><Select label={folderLabel} disabled={!areaReady} value={folderMissing ? '__unavailable' : draft.folderId ?? 'root'} options={[...(folderMissing ? [{ value: '__unavailable', label: 'Папка недоступна', disabled: true }] : []), { value: 'root', label: rootLabel }, ...folders.map(f => ({ value: f.id, label: f.name }))]} onChange={folderId => dispatch({ type: 'update-draft', id, patch: { folderId: folderId === 'root' ? null : folderId } })} /></Field></FieldGroup>
       <div className="recorder-controls recorder-controls--dictaphone">
         <div className="recorder-control-stack">
-          <VButton type="button" className="recorder-control-round" variant="secondary" size="700" aria-label="Заново"
+          <VButton type="button" className="recorder-control-round" variant="secondary" size="700" aria-label="Заново" disabled={busy || (draft.capture && draft.paused && !draft.seconds)}
             startIcon={<Icon name="rewind" size={24}/>} onClick={() => draft.seconds ? setRestart(true) : restartRecording()}/>
           <span>Заново</span>
         </div>
         <div className="recorder-control-stack">
           <TooltipProvider><Tooltip>
             <TooltipTrigger render={<VButton type="button" className="recorder-control-round" variant="secondary" size="700"
-              aria-label={draft.paused ? 'Продолжить' : 'Пауза'} startIcon={<Icon name={draft.paused ? 'play' : 'pause'} size={24} weight="fill"/>}
-              onClick={() => dispatch({ type: 'update-draft', id, patch: { paused: !draft.paused } })}/>} />
+              aria-label={pauseLabel} disabled={busy} startIcon={<Icon name={draft.paused ? 'play' : 'pause'} size={24} weight="fill"/>}
+              onClick={() => recorder.toggle(draft)}/>} />
             <TooltipContent>При выходе можно сохранить черновик и продолжить позже.</TooltipContent>
           </Tooltip></TooltipProvider>
-          <span>{draft.paused ? 'Продолжить' : 'Пауза'}</span>
+          <span>{pauseLabel === 'Включить микрофон' ? 'Включить' : pauseLabel}</span>
         </div>
         <div className="recorder-control-stack">
           <VButton type="button" className="recorder-control-round" variant="primary" color="error" size="700" aria-label="Завершить"
-            startIcon={<Icon name="stop" size={24} weight="fill"/>} data-testid="finish-recording" onClick={finish}/>
+            startIcon={<Icon name="stop" size={24} weight="fill"/>} data-testid="finish-recording"
+            disabled={busy || (draft.capture && draft.paused && !draft.seconds)} onClick={() => recorder.finish(draft)}/>
           <span>Завершить</span>
         </div>
       </div>

@@ -50,8 +50,12 @@ Keep code, applicable tests and documentation consistent when an accepted rule c
 
 ## Implementation boundary
 
-SSO, Thesis API, recording capture, upload, conference agent, server authorization
-and synchronization are simulated or absent. The Assistant API runs on local Vite when enabled and on Vercel for the public
+SSO, Thesis API, upload, conference agent, server authorization and
+synchronization are simulated or absent. The browser Dictaphone saves new
+microphone recordings locally. With the API enabled it transcribes audio during
+capture and saves completed phrases with the draft. Finishing processes the
+remaining audio, identifies speakers when available and generates a summary.
+The Assistant API runs on local Vite when enabled and on Vercel for the public
 Layero preview with daily request limits. It supports dictation and OpenAI
 answers on both Assistant surfaces. The record
 Assistant uses its own recording and the global Assistant uses its selected scope.

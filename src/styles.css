@@ -297,9 +297,28 @@ button.material-link:hover { background: var(--main-surface); }
 .transcript-segment header > [data-icon-button-tooltip-wrapper] > .segment-edit { margin: 0; }
 .transcript-segment:hover .segment-edit, .transcript-segment:focus-within .segment-edit { opacity: 1; }
 .transcript-segment > p { margin: 0; padding-left: 33px; font-size: 16px; line-height: 24px; }
-.transcript-segment.is-active > p { color: #f5f7f9; }
+.transcript-seek {
+  display: inline-block;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vini-base-border-radius-100);
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  user-select: text;
+}
+.transcript-seek:focus-visible { outline: var(--vini-base-border-width-600) solid var(--vini-theme-main-focus); }
 .transcript-segment mark { border-radius: 2px; padding: 1px 0; color: inherit; background: var(--vini-theme-acc-surface-active); }
-.transcript-segment mark.is-current { color: var(--vini-theme-acc-foreground-on-fill); background: var(--vini-theme-acc-fill); }
+.transcript-segment mark.is-current { color: var(--vini-theme-acc-foreground-on-fill); background: var(--vini-theme-acc-fill-selected); }
+[data-theme="light"][data-colorway="blue"] .transcript-segment mark.is-current { color: var(--main-foreground-primary); }
+[data-colorway="orange"] .transcript-segment mark.is-current { color: var(--vini-brand-main-light-foreground-primary); }
 .find-navigation { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin-left: auto; }
 .find-navigation > [role="status"] { min-width: 40px; text-align: right; color: var(--main-foreground-ghost); }
 .find-navigation > [role="status"] > small { font-size: inherit; }
@@ -324,6 +343,7 @@ button.material-link:hover { background: var(--main-surface); }
 .signal > span { display: block; flex: 1; min-width: 1px; height: var(--bar-height); border-radius: 1px; background: var(--acc-foreground-secondary); }
 .player-wave:focus-within { outline: 2px solid var(--acc-focus); outline-offset: 4px; border-radius: 3px; }
 .player-transport { display: flex; align-items: center; justify-content: center; gap: 23px; margin-top: 7px; }
+.player-transport .player-play-toggle { border-radius: var(--vini-base-border-radius-full); }
 .player-options { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--main-foreground-ghost); }
 .speed-button { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 56px; height: 32px; border-radius: 8px; color: var(--main-foreground-secondary); font-size: 12px; }
 .speed-button:hover { background: var(--main-surface); }
@@ -420,12 +440,14 @@ button.material-link:hover { background: var(--main-surface); }
 .recording-status.is-paused { color: var(--main-foreground-ghost); }
 .recording-status.is-paused > i { background: var(--main-foreground-ghost); box-shadow: none; }
 .recorder-signal { width: 100%; max-width: 410px; height: 82px; margin: 43px auto 31px; }
+.recorder-microphone-signal { display: flex; flex-direction: column; justify-content: center; }
 .signal--large { gap: 3px; }
 .signal--large > span { border-radius: 3px; transform-origin: center; animation: record-wave 1.2s ease-in-out var(--bar-delay) infinite alternate; }
 .signal--large.is-paused > span { animation-play-state: paused; opacity: .48; }
 @keyframes record-wave { from { transform: scaleY(.4); } to { transform: scaleY(1); } }
 .recorder-time { font: 400 62px/1.2 var(--font-default); font-variant-numeric: tabular-nums; letter-spacing: -2.8px; }
 .recorder-caption { margin: 9px 0 0; color: var(--main-foreground-ghost); font-size: 12px; line-height: 20px; }
+.recorder-error { width: 100%; max-width: 440px; margin: var(--vini-base-spacing-500) auto 0; text-align: start; }
 .recorder-fields { width: 100%; max-width: 440px; margin-top: 30px; }
 .recorder-controls { display: grid; grid-template-columns: repeat(3, 90px); gap: 42px; margin-top: 32px; }
 .recorder-controls.recorder-controls--dictaphone { grid-template-columns: repeat(3, var(--vini-component-button-height-700)); gap: var(--vini-base-spacing-500); }
@@ -898,7 +920,6 @@ button.record-location-action:hover { background: var(--main-surface); }
 .meeting-focus { --sidebar-width:0px; }
 .meeting-focus > .sidebar { display:none; }
 .meeting-focus .desktop-main { margin-left:8px; }
-.meeting-focus .player-dock { left:9px !important; }
 .granola-navigation .view-controls { flex-wrap:wrap; }
 .meeting-focus .view-controls > span,.meeting-focus .view-controls .density-control { display:none; }
 .meeting-focus .meeting-document .page-inner { max-width:1050px; margin-inline:auto; width:100%; }

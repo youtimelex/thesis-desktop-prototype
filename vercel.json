@@ -5,6 +5,9 @@
     "api/thesis-assistant/[action].mjs": {
       "maxDuration": 150,
       "supportsCancellation": true
+    },
+    "api/recorder-realtime.mjs": {
+      "maxDuration": 300
     }
   }
 }

@@ -4,7 +4,7 @@ import {BrandHeader} from './BrandHeader.tsx';
 import { SpaceNavigation } from './SpaceNavigation.tsx';
 import { SettingsSidebar } from './SettingsNavigation.tsx';
 import { Sidebar as VSidebar, SidebarProvider, SidebarGroup, SidebarGroupLabel, SidebarGroupAction, SidebarMenuButton, SidebarContent, SidebarFooter, SidebarMenu, SidebarMenuItem, SidebarMenuBadge, SidebarTrigger, SidebarInset, SidebarInsetHeader, useSidebar, Sheet, SheetContent, SheetTitle, SheetDescription, Alert, AlertDescription, Loader, Toggle as VToggle, Button as VButton, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import Library from './Library.tsx';
 import MeetingHome from './MeetingHome.tsx';
 import { canRead, DEFAULT_FILTERS, filterRecords, isOnServer, STORAGE_KEY, visibleRecords } from './model.ts';
@@ -54,10 +54,16 @@ function initialLayoutSize() {
   return { available: Math.max(0, window.innerWidth - sidebar - 10), viewport: window.innerWidth };
 }
 
-export default function App() { return <NavigationProvider><PlaybackProvider><DesktopApp /></PlaybackProvider></NavigationProvider>; }
+export default function App() { return <NavigationProvider><PlaybackProvider><PlaybackLayout /></PlaybackProvider></NavigationProvider>; }
 
-function DesktopApp() {
-  const { state, storageError } = useStore(); const { route, closeDetail, returnTarget, assistantSource, reliableFocusList, homeFocusList, openSearch, activeTabId } = useNav(); const playback = usePlayback();
+function PlaybackLayout() {
+  // The desktop shell only needs to know which record owns the dock and whether it is playing.
+  const { session: { recordId, playing } } = usePlayback();
+  return <DesktopApp playbackRecordId={recordId} isPlaying={playing} />;
+}
+
+const DesktopApp = memo(function DesktopApp({ playbackRecordId, isPlaying }: { playbackRecordId: string | null; isPlaying: boolean }) {
+  const { state, storageError } = useStore(); const { route, closeDetail, returnTarget, assistantSource, reliableFocusList, homeFocusList, openSearch, activeTabId } = useNav();
   const [openMode] = useState<'full' | 'split'>('full');
   const [listOpen, setListOpen] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(() => { if (window.innerWidth < 1000) return false; if (previewMode()) return true; try { return localStorage.getItem('thesis-home-properties') !== 'closed'; } catch { return true; } });
@@ -107,8 +113,8 @@ function DesktopApp() {
   const resizeList = (width: number | null) => { const next = width === null ? null : Math.round(clamp(width, minListWidth, maxListWidth)); setPreferredListWidth(next); saveListWidth(next); };
   const activeRecordId = route.page === 'record' ? route.id : route.page === 'meeting' ? state.meetings.find(m => m.id === route.id)?.resultId : undefined;
   const currentRecord = state.records.find(r => r.id === activeRecordId && (!isOnServer(r) || canRead(state, r)));
-  const playingRecord = state.records.find(r => r.id === playback.session.recordId && canRead(state, r));
-  const dock = currentRecord ?? (playback.session.playing && route.page !== 'recorder' ? playingRecord : undefined);
+  const playingRecord = state.records.find(r => r.id === playbackRecordId && canRead(state, r));
+  const dock = currentRecord ?? (isPlaying && route.page !== 'recorder' ? playingRecord : undefined);
   let content;
   switch (route.page) {
     case 'home': content = <MeetingHome />; break;
@@ -165,7 +171,7 @@ function DesktopApp() {
     </SidebarInset>
     {storageError&&<div className="storage-alert"><Alert variant="destructive"><Icon alert name="warning"/><AlertDescription>Не удалось сохранить изменения. Не закрывайте страницу: хранилище браузера недоступно.</AlertDescription></Alert></div>}
   </SidebarProvider>;
-}
+});
 
 function ListPaneDivider({ width, min, max, onResize }: { width: number; min: number; max: number; onResize: (width: number | null) => void }) {
   const drag = useRef<{ pointerId: number; x: number; width: number } | null>(null);

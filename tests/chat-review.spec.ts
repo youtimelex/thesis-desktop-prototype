@@ -153,21 +153,26 @@ test('installed VINi chat matches the built Assistant previews', async ({ browse
           source: context, turns: await turns.count(),
         });
         await page.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: false, configured: false } }));
-        await page.reload();
-        await field.fill('Черновик перед диктовкой');
-        await page.getByRole('button', { name: 'Голосовой ввод' }).click();
-        await expect(page.getByRole('timer')).toBeVisible();
-        await page.getByRole('button', { name: 'Отменить диктовку' }).click();
-        await expect(page.locator('[data-recording]')).toHaveCount(0);
-        await expect(field).toBeFocused({ timeout: 1000 }).catch(() => {});
-        record('Cancel demo dictation and retain the draft', { draft: 'Черновик перед диктовкой', focused: true }, {
-          draft: await field.inputValue(), focused: await field.evaluate(el => el === document.activeElement),
-        }, {
-          focus: await page.evaluate(() => ({
-            tag: document.activeElement?.tagName,
-            label: document.activeElement?.getAttribute('aria-label'),
-          })),
-        });
+        try {
+          await page.reload();
+          await field.fill('Черновик перед диктовкой');
+          await page.getByRole('button', { name: 'Голосовой ввод' }).click();
+          await expect(page.getByRole('timer')).toBeVisible();
+          await page.getByRole('button', { name: 'Отменить диктовку' }).click();
+          await expect(page.locator('[data-recording]')).toHaveCount(0);
+          await expect(field).toBeFocused({ timeout: 1000 }).catch(() => {});
+          record('Cancel demo dictation and retain the draft', { draft: 'Черновик перед диктовкой', focused: true }, {
+            draft: await field.inputValue(), focused: await field.evaluate(el => el === document.activeElement),
+          }, {
+            focus: await page.evaluate(() => ({
+              tag: document.activeElement?.tagName,
+              label: document.activeElement?.getAttribute('aria-label'),
+            })),
+          });
+        } finally {
+          // reviewChat closes this context as soon as its final scenario returns.
+          await page.context().unrouteAll({ behavior: 'wait' });
+        }
       },
     }],
   }));

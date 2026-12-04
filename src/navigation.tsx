@@ -1,10 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@vini-ds/ui';
+import { Alert, AlertDescription, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@vini-ds/ui';
 import { OWNER } from './fixtures.ts';
 import { areaAvailable, areaName, canEditTranscript, defaultDraftTitle, DEFAULT_FILTERS, draftDestinationAvailable, filterRecords } from './model.ts';
 import { useStore } from './store.tsx';
 import { Button, Confirm, Icon, Modal } from './ui.tsx';
-import type { AppState, AssistantDialog, Filters, ListScope, RecordSection, Route, Scope } from './types.ts';
+import type { AppState, AssistantDialog, Draft, Filters, ListScope, RecordSection, Route, Scope } from './types.ts';
+import { useRecorderCapture } from './useRecorderCapture.ts';
+import { deleteLocalAudio } from './local-audio.ts';
 import { readWorkspaceSession, withWorkspaceSession, WORKSPACE_SESSION_FIELD, type WorkspaceEntry, type WorkspaceTab } from './workspace-session.ts';
 
 export const libraryRoute: Route = { page: 'library', scope: { kind: 'all' } };
@@ -107,6 +109,14 @@ type Navigation = {
   recordView: (id: string) => RecordView; saveRecordView: (id: string, patch: Partial<RecordView>) => void;
   dialogView: (id: string) => DialogView | undefined; saveDialogView: (id: string, patch: Partial<DialogView>) => void;
   startRecording: (areaId?: string, folderId?: string | null) => void; startDialog: (scope?: Scope, moveDraftFrom?: string) => string; openDialog: (id: string) => void;
+  recorder: {
+    capture: ReturnType<typeof useRecorderCapture>['capture'];
+    busy: boolean;
+    error: string;
+    toggle: (draft: Draft) => void;
+    restart: (draft: Draft) => void;
+    finish: (draft: Draft) => void;
+  };
 };
 const Context = createContext<Navigation | null>(null);
 export function useNav() { const value = useContext(Context); if (!value) throw new Error('Navigation is missing'); return value; }
@@ -130,7 +140,7 @@ function sameRecord(a: Route, b: Route) {
 }
 
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const { state, dispatch, notify } = useStore();
+  const { state, dispatch, removeAudioEntry, notify } = useStore();
   // Browser history belongs to this particular window/tab and survives reload
   // without changing the prototype's localStorage data or other windows.
   const [initial] = useState(() => {
@@ -181,6 +191,13 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const allowRecorderExit = useRef(false);
   const stateRef = useRef(state); stateRef.current = state;
+  const recorderCapture = useRecorderCapture(
+    (id, seconds) => dispatch({ type: 'update-draft', id, patch: { seconds } }),
+    (id, paused) => dispatch({ type: 'update-draft', id, patch: { paused } }),
+  );
+  const draftAction = useRef(false);
+  const [recorderBusy, setRecorderBusy] = useState(false);
+  const [recorderIssue, setRecorderIssue] = useState<{ id: string; message: string }>();
   const recordViews = useRef(new Map<string, RecordView>());
   const [pendingCloseTab, setPendingCloseTab] = useState<string | null>(null);
   const [closeEditError, setCloseEditError] = useState('');
@@ -474,8 +491,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     const selectedFolder = folderId === 'root' ? null : folderId;
     if (!state.server || !areaAvailable(state, areaId) || selectedFolder && !state.folders.some(f => f.id === selectedFolder && f.areaId === areaId && f.server === state.server?.address)) { notify('Выберите доступное место отправки.'); return; }
     const id = crypto.randomUUID();
-    dispatch({ type: 'create-draft', draft: { id, title: defaultDraftTitle(), seconds: 0, paused: false, createdAt: new Date().toISOString(), areaId, folderId: selectedFolder, server: state.server.address } });
+    dispatch({ type: 'create-draft', draft: { id, title: defaultDraftTitle(), seconds: 0, paused: true, capture: true, createdAt: new Date().toISOString(), areaId, folderId: selectedFolder, server: state.server.address } });
     go({ page: 'recorder', id });
+    void recorderCapture.start(id);
   };
   const startDialog = (scope: Scope = { mode: 'auto', areaId: 'all', recordIds: [] }, moveDraftFrom?: string) => {
     const id = crypto.randomUUID(); const now = Date.now();
@@ -501,6 +519,68 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     if (index !== null) { traverse(index, true); return; }
     commit(next, true);
   };
+
+  const capture = recorderCapture.capture?.id === exitingDraft?.id ? recorderCapture.capture : undefined;
+  const recorderError = recorderIssue?.id === exitingDraft?.id ? recorderIssue?.message ?? '' : capture?.error ?? '';
+  async function changeDraft(draft: Draft, change: () => void | Promise<void>) {
+    if (draftAction.current) return;
+    draftAction.current = true;
+    setRecorderBusy(true);
+    setRecorderIssue(undefined);
+    try { await change(); }
+    catch (error) {
+      setRecorderIssue({ id: draft.id, message: error instanceof Error ? error.message : 'Не удалось сохранить запись.' });
+    } finally {
+      draftAction.current = false;
+      setRecorderBusy(false);
+    }
+  }
+  const pauseDraft = async (draft: Draft) => {
+    const seconds = draft.capture ? await recorderCapture.stop(draft.id).catch(error => {
+      if (draft.paused && !draft.seconds && capture?.phase === 'paused') return 0;
+      throw error;
+    }) : draft.seconds;
+    dispatch({ type: 'update-draft', id: draft.id, patch: { paused: true, seconds } });
+    return seconds;
+  };
+  const toggleDraft = (draft: Draft) => {
+    if (!draft.capture) { dispatch({ type: 'update-draft', id: draft.id, patch: { paused: !draft.paused } }); return; }
+    if (draft.paused) { setRecorderIssue(undefined); void recorderCapture.start(draft.id); return; }
+    void changeDraft(draft, async () => { await pauseDraft(draft); });
+  };
+  const restartDraft = (draft: Draft) => {
+    if (!draft.capture) { dispatch({ type: 'update-draft', id: draft.id, patch: { paused: false, seconds: 0 } }); return; }
+    void changeDraft(draft, async () => {
+      await pauseDraft(draft);
+      await deleteLocalAudio(draft.id).catch(() => { throw new Error('Не удалось очистить предыдущий фрагмент. Попробуйте ещё раз.'); });
+      dispatch({ type: 'update-draft', id: draft.id, patch: { seconds: 0, liveTranscript: undefined } });
+      void recorderCapture.start(draft.id);
+    });
+  };
+  const finishDraft = (draft: Draft, leaving = false) => {
+    if (!draftDestinationAvailable(state, draft)) { notify('Выберите доступное место для записи.'); return; }
+    void changeDraft(draft, async () => {
+      const seconds = draft.capture ? await pauseDraft(draft) : undefined;
+      if (seconds !== undefined && !seconds) throw new Error('Включите микрофон и запишите звук.');
+      const current = stateRef.current.drafts.find(item => item.id === draft.id);
+      if (!current || !draftDestinationAvailable(stateRef.current, current)) throw new Error('Выберите доступное место для записи.');
+      const recordId = crypto.randomUUID();
+      const tabAction = leaving ? pendingTabAction.current : null;
+      dispatch({ type: 'finish-draft', id: draft.id, recordId, now: Date.now(), audioSeconds: seconds });
+      if (leaving) closeExit();
+      go({ page: 'record', id: recordId, section: 'summary' }, true);
+      tabAction?.();
+      notify(draft.capture ? 'Аудиозапись сохранена, готовим материалы' : 'Запись добавлена');
+    });
+  };
+  useEffect(() => {
+    const active = recorderCapture.capture;
+    if (!active || active.phase !== 'recording' && active.phase !== 'starting') return;
+    if (state.authenticated && route.page === 'recorder' && route.id === active.id && exitingDraft?.server === state.server?.address) return;
+    void recorderCapture.stop(active.id).then(seconds => {
+      dispatch({ type: 'update-draft', id: active.id, patch: { paused: true, seconds } });
+    }).catch(() => undefined);
+  }, [state.authenticated, state.server?.address, route, exitingDraft?.server, recorderCapture.capture]);
   // View callbacks belong to the render that created them. A component can
   // save during unmount after another tab has already become active.
   const renderTabId = activeTabRef.current;
@@ -520,6 +600,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     dialogView: id => dialogViews.current.get(sessionKey(id, renderTabId)),
     saveDialogView: (id, patch) => { const key = sessionKey(id, renderTabId); dialogViews.current.set(key, { ...(dialogViews.current.get(key) ?? { scrollTop: 0 }), ...patch }); },
     startRecording, startDialog, openDialog,
+    recorder: { capture, busy: recorderBusy, error: recorderError, toggle: toggleDraft, restart: restartDraft, finish: finishDraft },
   };
   return <Context.Provider value={value}>
     {children}
@@ -527,12 +608,32 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       {closeEditError && <p role="alert">{closeEditError}</p>}
       <div className="modal-actions"><Button variant="ghost" onClick={() => { setPendingCloseTab(null); setCloseEditError(''); }}>Отмена</Button><Button variant="secondary" onClick={() => { const id = pendingCloseTab; setPendingCloseTab(null); setCloseEditError(''); if (id) removeTab(id); }}>Закрыть без сохранения</Button><Button variant="primary" onClick={saveEditsAndClose}>Сохранить и закрыть</Button></div>
     </Modal>
-    <Modal open={Boolean(pending && !confirmDelete && exitingDraft)} onClose={closeExit} title="Что сделать с записью?" description={exitingDraft?.paused ? 'Запись остаётся на паузе, пока вы выбираете действие.' : 'Запись продолжается, пока вы выбираете действие.'}>
-      <div className="exit-choices"><Item size="sm" render={<button type="button" />} onClick={() => { if (exitingDraft) dispatch({ type: 'update-draft', id: exitingDraft.id, patch: { paused: true } }); leave(); notify('Черновик сохранён'); }}><ItemMedia><Icon name="pause" /></ItemMedia><ItemContent><ItemTitle>Сохранить черновик и выйти</ItemTitle><ItemDescription>Продолжите позже или начните новую запись.</ItemDescription></ItemContent><Icon name="right" size={16} /></Item>
-        <Item size="sm" render={<button type="button" />} onClick={() => { if (!exitingDraft || !draftDestinationAvailable(state, exitingDraft)) { notify('Выберите доступное место отправки в диктофоне.'); return; } const id = crypto.randomUUID(); const tabAction = pendingTabAction.current; dispatch({ type: 'finish-draft', id: exitingDraft.id, recordId: id, now: Date.now() }); closeExit(); go({ page: 'record', id, section: 'summary' }, true); tabAction?.(); notify('Запись добавлена'); }}><ItemMedia><Icon name="success" /></ItemMedia><ItemContent><ItemTitle>Завершить и отправить</ItemTitle><ItemDescription>Запись сохранится и перейдёт к отправке.</ItemDescription></ItemContent><Icon name="right" size={16} /></Item>
-        <Item size="sm" render={<button type="button" />} onClick={() => setConfirmDelete(true)}><ItemMedia className="is-danger"><Icon name="delete" /></ItemMedia><ItemContent><ItemTitle className="is-danger">Удалить и выйти</ItemTitle><ItemDescription>Без сохранения и отправки.</ItemDescription></ItemContent><Icon name="right" size={16} /></Item></div>
-      <div className="modal-actions"><Button variant="ghost" onClick={closeExit}>Продолжить запись</Button></div>
+    <Modal open={Boolean(pending && !confirmDelete && exitingDraft)} onClose={() => { if (!draftAction.current) closeExit(); }} title="Что сделать с записью?"
+      description={recorderBusy ? 'Сохраняем изменения…' : exitingDraft?.paused ? 'Запись остаётся на паузе, пока вы выбираете действие.' : 'Запись продолжается, пока вы выбираете действие.'}>
+      {recorderError && <Alert variant="destructive"><AlertDescription>{recorderError}</AlertDescription></Alert>}
+      <div className="exit-choices">
+        <Item size="sm" render={<button type="button" disabled={recorderBusy} />} onClick={() => {
+          if (exitingDraft) void changeDraft(exitingDraft, async () => { await pauseDraft(exitingDraft); leave(); notify('Черновик сохранён'); });
+        }}><ItemMedia><Icon name="pause" /></ItemMedia><ItemContent><ItemTitle>Сохранить черновик и выйти</ItemTitle><ItemDescription>Продолжите позже или начните новую запись.</ItemDescription></ItemContent><Icon name="right" size={16} /></Item>
+        <Item size="sm" render={<button type="button" disabled={recorderBusy} />} onClick={() => { if (exitingDraft) finishDraft(exitingDraft, true); }}>
+          <ItemMedia><Icon name="success" /></ItemMedia><ItemContent><ItemTitle>{exitingDraft?.capture ? 'Завершить и сохранить' : 'Завершить и отправить'}</ItemTitle><ItemDescription>{exitingDraft?.capture ? 'Сохраним аудио в браузере и начнём обработку.' : 'Запись сохранится и перейдёт к отправке.'}</ItemDescription></ItemContent><Icon name="right" size={16} />
+        </Item>
+        <Item size="sm" render={<button type="button" disabled={recorderBusy} />} onClick={() => setConfirmDelete(true)}>
+          <ItemMedia className="is-danger"><Icon name="delete" /></ItemMedia><ItemContent><ItemTitle className="is-danger">Удалить и выйти</ItemTitle><ItemDescription>Черновик будет удалён.</ItemDescription></ItemContent><Icon name="right" size={16} />
+        </Item>
+      </div>
+      <div className="modal-actions"><Button variant="ghost" disabled={recorderBusy} onClick={closeExit}>{exitingDraft?.capture && exitingDraft.paused ? 'Вернуться к записи' : 'Продолжить запись'}</Button></div>
     </Modal>
-    <Confirm open={Boolean(pending && confirmDelete)} onClose={() => setConfirmDelete(false)} title="Удалить запись?" target={exitingDraft?.title} description="Запись не будет отправлена. Восстановить её после удаления нельзя. Остальные черновики останутся." danger confirm="Удалить и выйти" onConfirm={() => { if (exitingDraft) dispatch({ type: 'delete-draft', id: exitingDraft.id }); leave(); notify('Черновик удалён'); }} />
+    <Confirm open={Boolean(pending && confirmDelete)} onClose={() => { if (!draftAction.current) setConfirmDelete(false); }} title="Удалить запись?" target={exitingDraft?.title}
+      description="Восстановить этот черновик после удаления нельзя. Остальные черновики останутся." danger confirm="Удалить и выйти" disabled={recorderBusy} onConfirm={() => {
+        if (exitingDraft) void changeDraft(exitingDraft, async () => {
+          if (exitingDraft.capture) await recorderCapture.stop(exitingDraft.id).catch(() => undefined);
+          await removeAudioEntry({ type: 'delete-draft', id: exitingDraft.id }).catch(() => {
+            setConfirmDelete(false);
+            throw new Error('Не удалось удалить черновик. Попробуйте ещё раз.');
+          });
+          leave(); notify('Черновик удалён');
+        });
+      }} />
   </Context.Provider>;
 }

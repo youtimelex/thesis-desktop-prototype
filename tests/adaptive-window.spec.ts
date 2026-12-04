@@ -1,6 +1,26 @@
 import { test, expect } from '@playwright/test';
 
 // Separate browser contexts and preview mode keep the user's stored data untouched.
+test('the record player spans the workspace at desktop and compact widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1344, height: 955 });
+  await page.goto('/?preview=1#/records/team-sync/transcript?area=project');
+  const dock = page.getByTestId('player-dock');
+  await expect(dock).toBeVisible();
+
+  for (const width of [1344, 740]) {
+    await page.setViewportSize({ width, height: 955 });
+    await expect.poll(() => dock.evaluate(el => {
+      const workspace = el.closest('main')!.getBoundingClientRect();
+      const player = el.getBoundingClientRect();
+      return {
+        left: Math.round(player.left - workspace.left),
+        right: Math.round(workspace.right - player.right),
+        bottom: Math.round(workspace.bottom - player.bottom),
+      };
+    })).toEqual({ left: 0, right: 0, bottom: 0 });
+  }
+});
+
 test('record assistant suggestions adapt to the available content width', async ({ page }) => {
   await page.goto('/?preview=1#/spaces/pilot');
   await page.getByTestId('record-row-customer-interview').locator('.record-row-open').click();

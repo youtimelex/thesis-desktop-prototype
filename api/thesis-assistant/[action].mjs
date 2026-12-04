@@ -6,6 +6,7 @@ const token = process.env.BLOB_READ_WRITE_TOKEN;
 const handle = assistantApi({
   live: true,
   remote: true,
+  recorderRealtime: true,
   apiKey: process.env.OPENAI_API_KEY,
   reserveQuota: token ? createDailyQuota({ token }) : undefined,
   reportError: entry => console.error(JSON.stringify(entry)),

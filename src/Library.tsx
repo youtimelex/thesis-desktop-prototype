@@ -56,11 +56,12 @@ function FilterDialog({ open, onClose, filters, onApply, scope }: { open: boolea
 
 export default function Library({ scope, searchMode = false }: { scope: ListScope; searchMode?: boolean }) {
   const [renameWorkspaceId,setRenameWorkspaceId]=useState<string|null>(null);
-  const { state, dispatch, notify } = useStore();
+  const { state, dispatch, removeAudioEntry, notify } = useStore();
   const { go, back, returnTarget, parentFolder, startDialog, listState, updateList, consumeSearchFocus } = useNav();
   const filters = listState(scope, searchMode);
   const [filterOpen, setFilterOpen] = useState(false);
   const [deleteDraft, setDeleteDraft] = useState<Draft | null>(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null); const searchRef = useRef<HTMLInputElement>(null); const filterButtonRef = useRef<HTMLButtonElement>(null);
   const title = scope.kind === 'all' ? 'Все записи' : scope.kind === 'folder' ? scope.folderId === 'root' ? scope.areaId === 'personal' || scope.areaId === 'legacy' ? 'Без папки' : 'В корне пространства' : state.folders.find(f => f.id === scope.folderId)?.name ?? 'Папка недоступна' : areaName(scope.areaId, state);
   const workspace = workspaceList(state).find(w => w.id === scope.areaId);
@@ -134,7 +135,15 @@ export default function Library({ scope, searchMode = false }: { scope: ListScop
       </div> : <Empty title={hasFilters ? 'Ничего не найдено' : 'Пока нет записей'} description={hasFilters ? 'Попробуйте изменить запрос или снять фильтры. Область поиска не меняется автоматически.' : 'Запишите встречу, подключите агента или загрузите файл. Записи и материалы появятся здесь.'}>{hasFilters && <>{countFilters(filters) > 0 && <Button onClick={resetFilters}>Сбросить фильтры</Button>}{filters.query && <Button variant="ghost" onClick={clearSearch}>Очистить поиск</Button>}{scope.kind !== 'all' && <Button variant="ghost" onClick={() => { updateList({ kind: 'all' }, { ...filters, areaId: 'all', folderId: 'all' }, searchMode); go({ page: searchMode ? 'search' : 'library', scope: { kind: 'all' } }); }}>Искать во всех записях</Button>}</>}</Empty>}
     </div>
     {filterOpen && <FilterDialog open={filterOpen} onClose={() => setFilterOpen(false)} filters={filters} onApply={f => update(f)} scope={scope} />}
-    <Confirm open={Boolean(deleteDraft)} onClose={() => setDeleteDraft(null)} title="Удалить черновик?" description="Запись не будет отправлена. Восстановить её после удаления нельзя. Остальные черновики останутся." target={deleteDraft?.title} danger confirm="Удалить черновик" onConfirm={() => { if (deleteDraft) dispatch({ type: 'delete-draft', id: deleteDraft.id }); setDeleteDraft(null); notify('Черновик удалён'); }} />
+    <Confirm open={Boolean(deleteDraft)} onClose={() => { if (!deletingDraft) setDeleteDraft(null); }} title="Удалить черновик?"
+      description="Восстановить этот черновик после удаления нельзя. Остальные черновики останутся." target={deleteDraft?.title}
+      danger confirm="Удалить черновик" disabled={deletingDraft} onConfirm={() => {
+        if (!deleteDraft || deletingDraft) return;
+        setDeletingDraft(true);
+        void removeAudioEntry({ type: 'delete-draft', id: deleteDraft.id }).then(() => {
+          setDeleteDraft(null); notify('Черновик удалён');
+        }).catch(() => notify('Не удалось удалить черновик.')).finally(() => setDeletingDraft(false));
+      }} />
   </div>;
 }
 

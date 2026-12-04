@@ -6,3 +6,48 @@
 .creation-form-fields > .security-inline {
   margin: 0;
 }
+
+.dictaphone-layout { container-type: inline-size; }
+.dictaphone-layout .recorder-signal { margin-block: var(--vini-base-spacing-500); }
+.dictaphone-layout .recorder-caption { text-align: center; }
+.dictaphone-layout .recorder-card > .recorder-fields {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  align-items: start;
+  width: 100%;
+  max-width: none;
+  gap: var(--vini-base-spacing-400);
+  margin-block-start: var(--vini-base-spacing-700);
+}
+.dictaphone-layout .recorder-fields > * { min-width: 0; }
+.recorder-transcript {
+  width: 100%;
+  margin-block-start: var(--vini-base-spacing-700);
+  padding-block: var(--vini-base-spacing-500);
+  border-block: 1px solid var(--main-border);
+}
+.recorder-transcript-scroll { height: 6.5rem; }
+.recorder-transcript-viewport[data-overflow-y-start] {
+  mask-image: linear-gradient(transparent, black var(--vini-base-spacing-500));
+}
+.recorder-transcript-lines { padding-inline-end: var(--vini-base-spacing-500); overflow-wrap: anywhere; }
+.recorder-transcript-lines p, .recorder-transcript-hint { margin: 0; }
+.recorder-transcript-lines p + p { margin-block-start: var(--vini-base-spacing-200); }
+.recorder-transcript-hint, .recorder-transcript-error, .recorder-transcript-partial { color: var(--main-foreground-secondary); }
+.recorder-transcript-error { display: flex; gap: var(--vini-base-spacing-300); align-items: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .recorder-caption-letter {
+    animation: recorder-caption-fade var(--vini-base-motion-duration-120) var(--vini-base-motion-easing-ease-out);
+  }
+  @keyframes recorder-caption-fade {
+    from { opacity: .4; }
+    to { opacity: 1; }
+  }
+}
+@container (max-width: 580px) {
+  .dictaphone-layout .recorder-card > .recorder-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dictaphone-layout .recorder-fields > :first-child { grid-column: 1 / -1; }
+}
+@container (max-width: 340px) {
+  .dictaphone-layout .recorder-card > .recorder-fields { grid-template-columns: minmax(0, 1fr); }
+}

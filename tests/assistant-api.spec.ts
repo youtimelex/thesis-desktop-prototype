@@ -254,10 +254,12 @@ for (const [surface, path] of [
     await composer.getByRole('button', { name: 'Голосовой ввод' }).click();
     await expect(composer.getByRole('status').filter({ hasText: 'Записываем голос…' })).toHaveAttribute('data-visually-hidden', 'true');
     await expect(composer.getByRole('timer')).toHaveText(/0:01/);
-    const bars = composer.locator('span[style*="--waveform-scale"]');
+    const waveform = composer.locator('[data-slot="live-waveform"][data-state="active"]');
+    await expect(waveform).toBeVisible();
+    const bars = waveform.locator('[data-slot="waveform-bar"]');
     await expect.poll(() => bars.evaluateAll(nodes => {
       const values = nodes.map(node => Number((node as HTMLElement).style.getPropertyValue('--waveform-scale')));
-      return values.length === 64 && values[0] < 0.1 && values.at(-1)! > 0.45;
+      return values.length > 1 && values[0] < 0.1 && values.at(-1)! > 0.45;
     })).toBe(true);
     await composer.getByRole('button', { name: 'Завершить диктовку', exact: true }).click();
     expect(await page.evaluate(() => Reflect.get(window, 'thesisTestTrack').readyState)).toBe('ended');
