@@ -82,6 +82,46 @@ test('published API shares quota across answers and dictation and fails closed',
   assert.deepEqual(calls, ['responses', 'transcriptions']);
 });
 
+test('preparation verifies the quote against the cited record, respects quota and rejects unsupported points', async () => {
+  const sources = [
+    { ...question.sources[0], createdAt: '2026-08-23', text: 'Начнём с **двух недель**.' },
+    { recordId: 'other', title: 'Отчёт', material: 'transcript', createdAt: '2026-08-25', text: 'Когда получим отчёт?' },
+  ];
+  const payload = { meetingTitle: 'Комитет', startsAt: '2026-08-27', sources };
+  const published = 'https://thesis-desktop-demo.layero.app';
+  const decision = { text: 'Начать с двух недель.', source: 1, quote: 'Начнём с двух недель' };
+  const openQuestion = { text: 'Когда будет отчёт?', source: 2, quote: 'Когда получим отчёт?' };
+  let output = { decisions: [decision, { ...decision, source: 42 }], questions: [openQuestion, { ...openQuestion, source: 1 }] };
+  let reservations = 0;
+  const handler = assistantApi({ live: true, remote: true, apiKey: 'fixture', reportError() {},
+    reserveQuota: async () => { reservations++; return 'accepted'; },
+    send: async (_, { body }) => {
+      const request = JSON.parse(body);
+      assert.equal(request.model, 'gpt-6.2-sol');
+      assert.equal(request.reasoning.effort, 'medium');
+      assert.equal(request.text.format.type, 'json_schema');
+      assert.deepEqual(JSON.parse(request.input).records.map(r => r.createdAt), sources.map(s => s.createdAt));
+      return Response.json({status: 'completed', output: [{type: 'message', content: [{type: 'output_text', text: JSON.stringify(output)}]}]});
+    },
+  });
+  const run = body => call(handler, 'preparation', JSON.stringify(body), 'application/json', published);
+  assert.equal((await call(handler, 'preparation', '', '', published, 'OPTIONS')).status, 204);
+  assert.equal((await run({ ...payload, sources: [] })).status, 400);
+  assert.equal((await run({ ...payload, startsAt: '2026-08-24' })).status, 400);
+  assert.equal(reservations, 0);
+  const valid = await run(payload);
+  assert.equal(valid.status, 200);
+  assert.deepEqual(JSON.parse(valid.output), {
+    decisions: [{ text: decision.text, recordId: 'team-sync' }],
+    questions: [{ text: openQuestion.text, recordId: 'other' }],
+  });
+  output = { decisions: [{ ...decision, source: 2 }], questions: [] };
+  assert.equal((await run(payload)).status, 502);
+  output = { decisions: [], questions: [] };
+  assert.deepEqual(JSON.parse((await run(payload)).output), output);
+  assert.equal(reservations, 3);
+});
+
 test('published recorder checkpoints can use longer WAV fragments without changing other upload limits', async () => {
   const published = 'https://thesis-desktop-demo.layero.app';
   const wav = Buffer.alloc(120 * 32_000 + 44);

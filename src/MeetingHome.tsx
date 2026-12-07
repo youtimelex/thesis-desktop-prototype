@@ -4,6 +4,7 @@ import { Button as VButton, ButtonGroup, Empty as VEmpty, EmptyContent, EmptyDes
 import { useStore } from './store.tsx';
 import { useNav } from './navigation.tsx';
 import { areaName, dateLabel, formatDuration, visibleRecords, statusPresentation, SOURCE_NAMES, meetingLabel } from './model.ts';
+import { MeetingPreparation } from './MeetingPreparation.tsx';
 import { AddMenu, RecordSource } from './Library.tsx';
 import { MeetingDialog } from './creation.tsx';
 import { Button, Icon, Empty } from './ui.tsx';
@@ -14,16 +15,17 @@ const demoServiceNames: Partial<Record<string, string>> = {
   'zoom.example': 'Zoom',
   'telemost.example': 'Яндекс Телемост',
 };
-const demoSchedule = [
+type ScheduledMeeting = { time: string; title: string; url: string; preparationAreaId: string };
+const demoSchedule: { dayOffset: number; meetings: ScheduledMeeting[] }[] = [
   { dayOffset: 0, meetings: [] },
   { dayOffset: 1, meetings: [
-    { time: '10:00', title: 'Проектный комитет', url: 'https://vks.sever.example/project-committee' },
-    { time: '15:00', title: 'Обсуждение итогов', url: 'https://telemost.example/project-review' },
+    { time: '10:00', title: 'Проектный комитет', url: 'https://vks.sever.example/project-committee', preparationAreaId: 'project' },
+    { time: '15:00', title: 'Обсуждение итогов', url: 'https://telemost.example/project-review', preparationAreaId: 'project' },
   ] },
-  { dayOffset: 2, meetings: [{ time: '14:30', title: 'Подготовка пилота', url: 'https://zoom.example/pilot-prep' }] },
-  { dayOffset: 3, meetings: [{ time: '11:00', title: 'Синхронизация команды', url: 'https://telemost.example/team-sync' }] },
-  { dayOffset: 4, meetings: [{ time: '15:00', title: 'Обсуждение интерфейса', url: 'https://zoom.example/interface-review' }] },
-  { dayOffset: 5, meetings: [{ time: '12:00', title: 'Подготовка к релизу', url: 'https://vks.sever.example/release-prep' }] },
+  { dayOffset: 2, meetings: [{ time: '14:30', title: 'Подготовка пилота', url: 'https://zoom.example/pilot-prep', preparationAreaId: 'pilot' }] },
+  { dayOffset: 3, meetings: [{ time: '11:00', title: 'Синхронизация команды', url: 'https://telemost.example/team-sync', preparationAreaId: 'project' }] },
+  { dayOffset: 4, meetings: [{ time: '15:00', title: 'Обсуждение интерфейса', url: 'https://zoom.example/interface-review', preparationAreaId: 'project' }] },
+  { dayOffset: 5, meetings: [{ time: '12:00', title: 'Подготовка к релизу', url: 'https://vks.sever.example/release-prep', preparationAreaId: 'project' }] },
 ];
 type MeetingSetup = { title: string; url?: string };
 const schedulePageSize = 3;
@@ -47,6 +49,13 @@ export default function MeetingHome(){
  const attention=records.filter(r=>['processing-error','upload-error'].includes(r.status));
  const live=state.meetings.filter(m=>m.server===state.server?.address&&!['completed','cancelled'].includes(m.stage));
  const today = new Date();
+ const nextMeeting = examples && demoSchedule.flatMap(({ dayOffset, meetings }) => meetings.map(meeting => {
+   const [hours, minutes] = meeting.time.split(':').map(Number);
+   const startsAt = new Date(today.getFullYear(), today.getMonth(), today.getDate() + dayOffset, hours, minutes);
+   return { ...meeting, startsAt };
+ })).find(meeting => meeting.startsAt > today);
+ const preparation = nextMeeting && <MeetingPreparation meetingTitle={nextMeeting.title}
+   startsAt={nextMeeting.startsAt.toISOString()} areaId={nextMeeting.preparationAreaId}/>;
  const scheduleDays = demoSchedule.slice(schedulePage * schedulePageSize, (schedulePage + 1) * schedulePageSize);
  const meetingAreaName = areaName(meetingInitialArea, state);
  const meetingAgentName = state.settings.agentName.trim();
@@ -112,7 +121,8 @@ export default function MeetingHome(){
    </> : <VEmpty><EmptyHeader><EmptyTitle><h3 className="home-empty-heading">Календарь не подключён</h3></EmptyTitle><EmptyDescription>Примеры совещаний скрыты. Можно добавить встречу по ссылке.</EmptyDescription></EmptyHeader><EmptyContent><VButton size="400" variant="outline" aria-haspopup="dialog" onClick={click => openMeeting({ title: '' }, click.currentTarget)}>Добавить по ссылке</VButton></EmptyContent></VEmpty>}
   </div>
  </section>
- {(drafts.length+attention.length+live.length)>0&&<section aria-labelledby="continue-heading"><div className="home-section-heading"><h2 id="continue-heading">Продолжить работу</h2></div><div className="home-attention">
+ {(preparation || drafts.length+attention.length+live.length>0)&&<section aria-labelledby="continue-heading"><div className="home-section-heading"><h2 id="continue-heading">Продолжить работу</h2></div><div className="home-attention">
+ {preparation}
  {drafts.map(d=><Item key={d.id} render={<button type="button"/>} variant="outline" className="home-task" aria-label={`Продолжить запись: ${d.title}`} onClick={()=>go({page:'recorder',id:d.id})}><span className="row-source"><Icon name="waveform" size={19}/></span><ItemContent><ItemTitle>{d.title}</ItemTitle><ItemDescription>Незавершённая запись · {areaName(d.areaId,state)}</ItemDescription></ItemContent><span className="home-task-facts"><span>{formatDuration(d.seconds)}</span><small className="vini-text-desktop-caption-regular-400">{dateLabel(d.createdAt,false)}</small></span></Item>)}
  {live.map(m=><Item key={m.id} render={<button type="button"/>} variant="outline" className={`home-task${m.stage==='error'?' home-task-error':''}`} onClick={()=>go({page:'meeting',id:m.id,section:'summary'})}><span className={`row-source row-source--${m.stage==='error'?'danger':'accent'}`}><Icon name="conference" size={19}/></span><ItemContent><ItemTitle>{m.title}</ItemTitle><ItemDescription>{meetingLabel(m)}</ItemDescription></ItemContent><span className="home-task-facts">{areaName(m.areaId,state)}<small className="vini-text-desktop-caption-regular-400">{dateLabel(new Date(m.startedAt).toISOString(),false)}</small></span></Item>)}
  {attention.map(r=><Item key={r.id} render={<button type="button"/>} variant="outline" className="home-task home-task-error" aria-label={`Открыть запись: ${r.title}. ${statusPresentation(r,state.settings).label}`} onClick={()=>openRecord(r.id,{kind:'all'},false,{title:'Продолжить работу',recordIds:attention.map(record=>record.id)})}><RecordSource record={r}/><ItemContent><ItemTitle>{r.title}</ItemTitle><ItemDescription><span className="home-task-status">{statusPresentation(r,state.settings).label}</span> · {areaName(r.areaId,state)}</ItemDescription></ItemContent><span className="home-task-facts"><span>{formatDuration(r.duration)}</span><small className="vini-text-desktop-caption-regular-400">{dateLabel(r.createdAt,false)}</small></span></Item>)}

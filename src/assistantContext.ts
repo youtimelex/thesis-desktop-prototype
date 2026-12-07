@@ -44,8 +44,13 @@ export function assistantRequest(dialog: AssistantDialog, turn: Turn) {
     .slice(-3).map(({ question, answer }) => ({ question, answer: answer.slice(0, 12_000) }));
   const terms = searchTerms(turn.question);
   if (!terms.length) terms.push(...searchTerms(preceding.at(-1)?.question ?? ''));
-  let sources = turn.snapshots;
-  if (dialog.scope.mode === 'auto' && sources.length > automaticSourceLimit) {
+  const sources = selectSources(turn.snapshots, terms, dialog.scope.mode === 'auto');
+  return { sources, history, question: turn.question, skill: turn.skill, attachments: turn.attachments ?? [] };
+}
+
+function selectSources<T extends Snapshot>(candidates: T[], terms: string[], automatic: boolean) {
+  let sources = candidates;
+  if (automatic && sources.length > automaticSourceLimit) {
     sources = sources.map(source => ({ source, score: 3 * matchCount(source.title, terms) + matchCount(source.text, terms) }))
       .sort((a, b) => b.score - a.score).slice(0, automaticSourceLimit).map(item => item.source);
   }
@@ -61,5 +66,9 @@ export function assistantRequest(dialog: AssistantDialog, turn: Turn) {
     }
     sources = sources.map(source => ({ ...source, text: excerpt(source.text, limits.get(source.recordId)!, terms) }));
   }
-  return { sources, history, question: turn.question, skill: turn.skill, attachments: turn.attachments ?? [] };
+  return sources;
+}
+
+export function preparationSources<T extends Snapshot>(recentFirst: T[], meetingTitle: string) {
+  return selectSources(recentFirst, searchTerms(meetingTitle), true);
 }

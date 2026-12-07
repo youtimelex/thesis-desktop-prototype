@@ -1,5 +1,5 @@
 import { OWNER, SERVER, WORKSPACES } from './fixtures.ts';
-import type { AppState, AssistantDialog, CreatedWorkspace, Draft, Filters, Folder, ListScope, Meeting, Operation, Recording, Scope, Segment, Settings, Snapshot, TranscriptWordUpdate, Turn, WorkspaceInvitationDraft } from './types.ts';
+import type { AppState, AssistantDialog, CreatedWorkspace, Draft, Filters, Folder, ListScope, Meeting, Operation, Recording, Scope, Segment, Settings, Snapshot, TranscriptWordUpdate, Turn, WorkspacePin, WorkspaceInvitationDraft } from './types.ts';
 
 export const STORAGE_KEY = 'vinteo-thesis-desktop-vini-home-v1';
 export const DEFAULT_FILTERS: Filters = { areaId: 'all', source: 'all', status: 'all', folderId: 'all', sort: 'newest', query: '', scroll: 0 };
@@ -19,6 +19,14 @@ export function workspaceList(state: AppState) {
   const created = (state.createdWorkspaces ?? []).filter(w => w.server === state.server?.address && w.owner === OWNER);
   return [...existing, ...created].map(w => { const detail = state.workspaceDetails?.find(d => d.workspaceId === w.id && d.server === state.server?.address && d.owner === OWNER); return detail ? {...w, name:detail.name, description:detail.description} : w; });
 }
+export function isWorkspacePinned(state: AppState, workspaceId: string) {
+  return state.workspacePins?.some(pin => pin.workspaceId === workspaceId && pin.server === state.server?.address && pin.owner === OWNER) ?? false;
+}
+
+export function readWorkspacePins(value: unknown): WorkspacePin[] {
+  return Array.isArray(value) ? value.filter(pin => pin && typeof pin.workspaceId === 'string' && typeof pin.server === 'string' && typeof pin.owner === 'string') : [];
+}
+
 export function areaAvailable(state: AppState, id: string) { return id === 'personal' || workspaceList(state).some(w => w.id === id); }
 export function isCreatedWorkspace(state: AppState, id: string | null | undefined) { return Boolean(id && state.createdWorkspaces?.some(w => w.id === id && w.server === state.server?.address && w.owner === OWNER)); }
 export function areaName(id: string | null | undefined, state: AppState) { return id === 'all' ? 'Все пространства' : id === 'personal' ? 'Личное' : id === 'legacy' ? 'Папки без пространства' : id == null ? 'Сервер ВКС' : workspaceList(state).find(w => w.id === id)?.name ?? 'Пространство недоступно'; }
@@ -554,6 +562,7 @@ export type Action =
   | { type: 'audio-material'; id: string; now: number; event: AudioMaterialEvent }
   | { type: 'edit-transcript'; id: string; segmentId: string; text: string; now: number }
   | { type: 'attach-transcript-word-timings'; id: string; revision: number; timings: TranscriptWordUpdate[] }
+  | { type: 'set-workspace-pinned'; id: string; server: string; pinned: boolean }
   | { type: 'create-workspace'; id: string; name: string; server: string; invitationDrafts?: WorkspaceInvitationDraft[] }
   | { type: 'save-demo-members'; id:string; server:string; members:{name:string;email:string;role:string}[] }
   | { type: 'save-invitation-drafts'; id: string; server: string; invitationDrafts: WorkspaceInvitationDraft[] }
@@ -631,6 +640,15 @@ export function reducer(state: AppState, action: Action): AppState {
       });
       return transcript.some((segment, index) => segment !== record.transcript[index])
         ? updateRecord(r => ({ ...r, transcript })) : state;
+    }
+    case 'set-workspace-pinned': {
+      if (!state.authenticated || state.server?.address !== action.server || !workspaceList(state).some(space => space.id === action.id)) return state;
+      if (isWorkspacePinned(state, action.id) === action.pinned) return state;
+      const pins = state.workspacePins ?? [];
+      const workspacePins = action.pinned
+        ? [...pins, { workspaceId: action.id, server: action.server, owner: OWNER }]
+        : pins.filter(pin => pin.workspaceId !== action.id || pin.server !== action.server || pin.owner !== OWNER);
+      return { ...state, workspacePins };
     }
     case 'create-workspace': {
       if (!state.authenticated || validateInvitationDrafts(action.invitationDrafts ?? []) || action.server !== state.server?.address || !action.id || ['personal', 'legacy', 'all', 'root'].includes(action.id) || WORKSPACES.some(w => w.id === action.id) || state.createdWorkspaces?.some(w => w.id === action.id) || validateWorkspace(state, action.name)) return state;
@@ -816,5 +834,5 @@ export function hydrateState(value: unknown, fallback: AppState): AppState {
   });
   const memberSelections = Array.isArray(s.memberSelections) ? s.memberSelections.filter(v=>v&&typeof v.workspaceId==='string'&&typeof v.server==='string'&&typeof v.owner==='string'&&Array.isArray(v.members)&&v.members.length<=50&&v.members.every(m=>m&&typeof m.name==='string'&&typeof m.email==='string'&&typeof m.role==='string')) : [];
   const workspaceDetails = Array.isArray(s.workspaceDetails) ? s.workspaceDetails.filter(d=>d&&typeof d.workspaceId==='string'&&typeof d.server==='string'&&typeof d.owner==='string'&&typeof d.name==='string'&&d.name.trim().length>0&&d.name.length<=80&&typeof d.description==='string'&&d.description.length<=500) : [];
-  return { ...s, createdWorkspaces, memberSelections, workspaceDetails, drafts: s.drafts.map(d => ({ ...d, paused: true })), dialogs: s.dialogs.map(d => ({ ...d, turns: d.turns.map(t => t.status === 'pending' ? { ...t, status: 'error', error: 'Запрос прерван. Повторите, чтобы получить ответ.' } : t) })) };
+  return { ...s, workspacePins: readWorkspacePins(s.workspacePins), createdWorkspaces, memberSelections, workspaceDetails, drafts: s.drafts.map(d => ({ ...d, paused: true })), dialogs: s.dialogs.map(d => ({ ...d, turns: d.turns.map(t => t.status === 'pending' ? { ...t, status: 'error', error: 'Запрос прерван. Повторите, чтобы получить ответ.' } : t) })) };
 }

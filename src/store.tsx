@@ -2,17 +2,18 @@ import { toast as viniToast } from '@vini-ds/ui';
 import { createContext, useContext, useEffect, useReducer, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { initialState } from './fixtures.ts';
 import { withDemoScale } from './demoScale.ts';
-import { canManage, hydrateState, interruptApiReplies, reducer, STORAGE_KEY, type Action } from './model.ts';
-import { useAssistantApi, useAssistantApiReplies } from './assistantApi.ts';
+import { canManage, hydrateState, readWorkspacePins, interruptApiReplies, reducer, STORAGE_KEY, type Action } from './model.ts';
+import { useAssistantApi, useAssistantApiReplies, type MeetingBrief } from './assistantApi.ts';
 import { useAudioMaterials } from './useAudioMaterials.ts';
 import { deleteLocalAudio } from './local-audio.ts';
 import type { AppState, AudioCheckpointJob, Draft, Recording } from './types.ts';
 
 type RemoveAction = Extract<Action, { type: 'delete-draft' | 'delete-record' }>;
-type Store = { state: AppState; dispatch: Dispatch<Action>; removeAudioEntry: (action: RemoveAction) => Promise<void>; notify: (text: string) => void; storageError: boolean; assistantApi: ReturnType<typeof useAssistantApi>; audioCheckpoints: Map<string, AudioCheckpointJob> };
+type Store = { state: AppState; dispatch: Dispatch<Action>; removeAudioEntry: (action: RemoveAction) => Promise<void>; notify: (text: string) => void; storageError: boolean; assistantApi: ReturnType<typeof useAssistantApi>; audioCheckpoints: Map<string, AudioCheckpointJob>; preparationCache: { current: { key: string; brief: MeetingBrief } | null }; expandedPreparation: { current: string | null } };
 const Context = createContext<Store | null>(null);
 export function useStore() { const value = useContext(Context); if (!value) throw new Error('Store is missing'); return value; }
 
+const previewPinsKey = `${STORAGE_KEY}:preview-workspace-pins`;
 const previewCapturePrefix = `${STORAGE_KEY}:preview-audio:`;
 const previewMode = () => new URLSearchParams(location.search).get('preview') === '1';
 
@@ -38,7 +39,11 @@ function loadPreviewCaptures(fallback: AppState): AppState {
   }
   records.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   drafts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { ...fallback, records: [...records, ...fallback.records], drafts: [...drafts, ...fallback.drafts] };
+  let workspacePins: AppState['workspacePins'] = [];
+  try {
+    workspacePins = readWorkspacePins(JSON.parse(sessionStorage.getItem(previewPinsKey) ?? '[]'));
+  } catch { /* Invalid preview preferences do not affect recordings. */ }
+  return { ...fallback, workspacePins, records: [...records, ...fallback.records], drafts: [...drafts, ...fallback.drafts] };
 }
 
 function load() {
@@ -55,16 +60,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [loaded] = useState(load);
   const [state, dispatch] = useReducer(reducer, loaded.state);
   const assistantApi = useAssistantApi();
+  const preparationCache = useRef<{ key: string; brief: MeetingBrief } | null>(null);
+  const expandedPreparation = useRef<string | null>(null);
   const [audioCheckpoints] = useState(() => new Map<string, AudioCheckpointJob>());
   useAssistantApiReplies(state, dispatch, assistantApi.connection);
   useAudioMaterials(state, dispatch, assistantApi.connection, audioCheckpoints);
   const [storageError, setStorageError] = useState(loaded.unreadable);
+  const previousPins = useRef(loaded.state.workspacePins);
   const previousCaptures = useRef(captureEntries(loaded.state));
   useEffect(() => {
     if (loaded.unreadable) return;
     const captures = captureEntries(state);
     try {
       if (previewMode()) {
+        if (previousPins.current !== state.workspacePins) {
+          sessionStorage.setItem(previewPinsKey, JSON.stringify(state.workspacePins ?? []));
+          previousPins.current = state.workspacePins;
+        }
         for (const [id, item] of captures) {
           if (previousCaptures.current.get(id) !== item) localStorage.setItem(previewCapturePrefix + id, JSON.stringify(item));
         }
@@ -103,5 +115,5 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     dispatch(action);
   };
-  return <Context.Provider value={{ state, dispatch, removeAudioEntry, notify, storageError, assistantApi, audioCheckpoints }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ state, dispatch, removeAudioEntry, notify, storageError, assistantApi, audioCheckpoints, preparationCache, expandedPreparation }}>{children}</Context.Provider>;
 }

@@ -6,7 +6,21 @@
 .settings-sidebar .settings-back { height:28px; min-height:28px; margin-bottom:24px; padding-block:0; }
 .settings-sidebar nav { display:flex; flex-direction:column; gap:4px; }
 .settings-sidebar nav > button { height:43px; min-height:43px; }
-.settings-shell .settings-content { width:100%; max-width:764px; margin-inline:auto; padding:40px 32px 48px; box-sizing:border-box; }
+.settings-shell .settings-content {
+  display:flex;
+  flex-direction:column;
+  min-height:100%;
+  width:100%;
+  max-width:764px;
+  margin-inline:auto;
+  padding:40px 32px var(--vini-base-spacing-400);
+  box-sizing:border-box;
+}
+.settings-shell .version-label {
+  margin:auto 0 0;
+  padding-block-start:var(--vini-base-spacing-300);
+  text-align:center;
+}
 .settings-shell .settings-page-heading { margin-bottom:32px; }
 .settings-shell .settings-page-heading h1 { font-size:var(--vini-typography-font-size-1100); line-height:var(--vini-typography-font-line-height-1100); font-weight:500; margin:0; }
 .settings-shell .settings-panel { border:0; border-radius:0; background:transparent; padding:0; min-width:0; }
@@ -17,34 +31,56 @@
 .settings-shell .settings-control-row,.settings-shell .toggle-row { padding:16px 0; min-height:0; gap:24px; }
 .settings-shell .settings-control-row:first-child,.settings-shell .toggle-row:first-child { padding-top:0; }
 .settings-shell .settings-control-row:last-child,.settings-shell .toggle-row:last-child { border-bottom:0; padding-bottom:0; }
-.settings-shell .settings-group-content > .toggle-row:has(+ [data-slot="alert"]) { border-bottom:0; }
 .settings-shell .settings-control-row > div:first-child,.settings-shell .toggle-row > div:first-child { flex:1; min-width:0; }
 .settings-shell .settings-control-row > [role="combobox"] { flex:0 1 230px; min-width:0; max-width:45%; }
+.settings-shell .settings-control-row > .settings-brand-color {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  gap:var(--vini-base-spacing-300);
+  flex:0 1 230px;
+  min-width:0;
+  max-width:45%;
+}
+.settings-brand-color > [data-slot="field-error"] { grid-column:1 / -1; }
+.settings-shell input.settings-brand-picker[type="color"] {
+  width:var(--vini-base-sizing-500);
+  height:var(--vini-base-sizing-500);
+  padding:var(--vini-base-spacing-200);
+  border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);
+  border-radius:var(--vini-base-border-radius-400);
+  background:var(--vini-theme-main-surface);
+  cursor:pointer;
+}
+.settings-shell input.settings-brand-picker[type="color"]:focus-visible {
+  outline:var(--vini-base-border-width-600) solid var(--vini-theme-main-focus);
+}
 .settings-shell .settings-control-row strong,.settings-shell .toggle-row strong { font-size:var(--vini-typography-font-size-500); line-height:var(--vini-typography-font-line-height-body-500); }
 .settings-shell .settings-control-row p,.settings-shell .toggle-row p { font-size:var(--vini-typography-font-size-400); line-height:var(--vini-typography-font-line-height-body-400); }
 .settings-shell .toggle-row > [role="switch"] { flex-shrink:0; }
 .settings-shell .connection-card,.settings-shell .network-options > button:not([aria-pressed="true"]) { background:var(--vini-theme-main-surface); }
 .settings-shell .connection-card { flex-wrap:wrap; }
 .settings-shell .connection-card > div { min-width:120px; }
-.settings-shell .settings-fact strong { overflow-wrap:anywhere; min-width:0; }
+.connection-facts {
+  display:grid;
+  row-gap:var(--vini-base-spacing-200);
+  margin:0 0 var(--vini-base-spacing-400);
+  font-size:var(--vini-typography-font-size-400);
+  line-height:var(--vini-typography-font-line-height-body-400);
+}
+.connection-facts > div {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,2fr);
+  column-gap:var(--vini-base-spacing-300);
+}
+.connection-facts dt { color:var(--vini-theme-main-foreground-secondary); }
+.connection-facts dd { margin:0; text-align:end; overflow-wrap:anywhere; }
 .settings-shell .settings-account { padding-top:0; }
-.settings-shell .profile-facts { display:grid; gap:16px; margin:24px 0; }
-.settings-shell .profile-facts > div { display:flex; gap:12px; align-items:flex-start; }
-.settings-shell .profile-facts :is(svg,.icon) { flex-shrink:0; color:var(--vini-theme-main-icon); }
-.settings-shell .profile-facts strong { display:block; font-size:13px; line-height:21px; }
-.settings-shell .profile-facts small { display:block; font-size:var(--vini-typography-font-size-400); line-height:var(--vini-typography-font-line-height-body-400); color:var(--main-foreground-secondary); }
-.settings-shell .settings-permission-preview { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
-.settings-shell .settings-permission-preview > div { min-width:0; flex:1; }
-.settings-shell .settings-permission-preview strong { font-size:var(--vini-typography-font-size-500); line-height:var(--vini-typography-font-line-height-body-500); }
-.settings-shell .settings-permission-preview p { margin:6px 0 0; color:var(--main-foreground-secondary); font-size:var(--vini-typography-font-size-400); line-height:var(--vini-typography-font-line-height-body-400); }
-.settings-shell .settings-permission-preview [data-slot="badge"] { flex-shrink:0; }
+.settings-detail-copy { margin:0; color:var(--vini-theme-main-foreground-secondary); }
+.settings-detail-copy + button, .settings-account + .settings-detail-copy { margin-block-start:var(--vini-base-spacing-400); }
 .settings-shell .storage-stat { border:0; }
 .settings-shell .storage-stat + .storage-stat { border-top:1px solid var(--main-border); }
 .settings-shell .storage-stat:first-child { padding-top:0; }
 .settings-shell .storage-stat:last-child { padding-bottom:0; }
-.settings-shell .settings-note { align-items:start; row-gap:0; }
-.settings-shell .settings-note > :is(svg,.icon) { grid-row:1; margin-top:1px; }
-.settings-shell .settings-note [data-slot="alert-description"] { grid-row:1; min-width:0; }
 .settings-shell .settings-panel > small { display:block; margin-top:24px; color:var(--main-foreground-secondary); }
 @media(max-width:1150px) {
  .desktop-app.settings-shell { --sidebar-width:76px; }
@@ -54,16 +90,13 @@
 }
 @media(max-width:650px) {
  .desktop-app.settings-shell { --sidebar-width:60px; }
- .settings-shell .settings-content { padding:24px 16px 32px; }
+ .settings-shell .settings-content { padding:24px 16px var(--vini-base-spacing-400); }
  .settings-shell .settings-page-heading { margin-bottom:24px; }
  .settings-shell .settings-page-heading h1 { font-size:24px; line-height:32px; }
  .settings-shell .settings-control-row { flex-direction:column; align-items:stretch; gap:12px; }
- .settings-shell .settings-control-row > [role="combobox"] { flex:auto; width:100%; max-width:100%; }
+ .settings-shell .settings-control-row > [role="combobox"],
+ .settings-shell .settings-control-row > .settings-brand-color { flex:auto; width:100%; max-width:100%; }
  .settings-shell .toggle-row { gap:12px; }
- .settings-shell .settings-permission-preview { flex-wrap:wrap; }
- .settings-shell .settings-permission-preview > div { flex-basis:100%; }
- .settings-shell .settings-fact { flex-direction:column; gap:4px; }
- .settings-shell .settings-fact strong { text-align:left; }
  .settings-shell .settings-account { gap:12px; flex-wrap:wrap; }
  .settings-shell .storage-stat { gap:12px; }
 }

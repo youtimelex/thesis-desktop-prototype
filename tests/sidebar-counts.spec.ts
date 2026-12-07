@@ -1,10 +1,17 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function pinFromCatalogue(page: Page, name: string) {
+  const catalogue = page.getByRole('table', { name: 'Пространства' });
+  await catalogue.getByRole('button', { name: `Действия пространства: ${name}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Закрепить в боковой панели', exact: true }).click();
+}
 
 test('workspace counts match the catalogue and leave their menu usable', async ({ page }) => {
   await page.goto('/?preview=1#/spaces');
   await page.mouse.move(600, 120);
   const nav = page.getByRole('navigation', { name: 'Пространства', exact: true });
   for (const [name, expected] of [['Личное', '5'], ['Проектный комитет', '6'], ['Пилот с заказчиком', '4']]) {
+    if (name !== 'Личное') await pinFromCatalogue(page, name);
     const button = nav.getByRole('button', { name: `Пространство: ${name}`, exact: true });
     const item = button.locator('xpath=ancestor::li[1]');
     const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: `Открыть пространство: ${name}`, exact: true }) });
@@ -30,6 +37,8 @@ test('workspace counts match the catalogue and leave their menu usable', async (
   const longName = 'Тестовое пространство с очень длинным названием для проверки боковой панели';
   await dialog.getByRole('textbox', { name: 'Название пространства' }).fill(longName);
   await dialog.getByRole('button', { name: 'Создать пространство', exact: true }).click();
+  await page.getByRole('button', {name:'Ещё', exact:true}).click();
+  await page.getByRole('menuitem', {name:'Закрепить в боковой панели', exact:true}).click();
   const created = nav.getByRole('button', { name: `Пространство: ${longName}`, exact: true });
   const createdBadge = created.locator('xpath=ancestor::li[1]').locator('[data-slot="sidebar-menu-badge"]');
   await expect(createdBadge).toHaveText('0');
@@ -42,6 +51,7 @@ test('workspace counts match the catalogue and leave their menu usable', async (
 test('counts are available in compact navigation', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 850 });
   await page.goto('/?preview=1#/spaces');
+  await pinFromCatalogue(page, 'Проектный комитет');
   await page.getByRole('button', { name: 'Переключить навигацию' }).click();
   const dialog = page.getByRole('dialog', { name: 'Навигация' });
   const nav = dialog.getByRole('navigation', { name: 'Пространства', exact: true });
@@ -79,7 +89,7 @@ for (const dismissal of ['outside', 'trigger'] as const) {
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText('5');
     await expect(page).toHaveURL(/#\/spaces\/project$/);
-    await expect(nav.getByRole('button', { name: 'Пространство: Проектный комитет', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('button', { name: 'Все пространства', exact: true })).toHaveAttribute('aria-current', 'location');
   });
 }
 
@@ -113,7 +123,7 @@ test('keyboard dismissal preserves focus return and forward navigation', async (
   await expect(page.getByRole('menuitem', { name: 'Управление папками', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('menu')).toHaveCount(0);
-  await expect(nav.getByRole('button', { name: 'Пространство: Проектный комитет', exact: true })).toBeFocused();
+  await expect(nav.getByRole('button', { name: 'Все пространства', exact: true })).toBeFocused();
   await expect(actions).toHaveCSS('opacity', '0');
   await expect(badge).toBeVisible();
   await expect(page).toHaveURL(/#\/spaces\/project$/);
@@ -124,6 +134,7 @@ test.describe('a pointer without hover', () => {
   test('the count and actions remain separately available', async ({ page }) => {
     await page.goto('/?preview=1#/spaces');
     const nav = page.getByRole('navigation', { name: 'Пространства', exact: true });
+    await pinFromCatalogue(page, 'Проектный комитет');
     const button = nav.getByRole('button', { name: 'Пространство: Проектный комитет', exact: true });
     const item = button.locator('xpath=ancestor::li[1]');
     const badge = item.locator('[data-slot="sidebar-menu-badge"]');
@@ -137,3 +148,30 @@ test.describe('a pointer without hover', () => {
     await expect(page.getByRole('menuitem', { name: 'Управление папками' })).toBeVisible();
   });
 });
+
+for (const mode of ['/', '/?preview=1']) {
+  test(`pinned shortcut survives reload and can be removed from its menu in ${mode}`, async ({ page }) => {
+    await page.goto(`${mode}#/spaces`);
+    const nav = page.getByRole('navigation', { name: 'Пространства', exact: true });
+    const catalogue = nav.getByRole('button', { name: 'Все пространства', exact: true });
+    const pinned = nav.getByRole('button', { name: 'Пространство: Проектный комитет', exact: true });
+    await expect(nav.getByRole('listitem')).toHaveCount(2);
+    await expect(nav.getByRole('listitem').first()).toContainText('Личное');
+    await pinFromCatalogue(page, 'Проектный комитет');
+    await page.reload();
+    await expect(nav.getByText('Закреплённые', { exact: true })).toBeVisible();
+    await pinned.click();
+    await expect(pinned).toHaveAttribute('aria-current', 'page');
+    await pinned.hover();
+    await nav.getByRole('button', {name: 'Действия пространства: Проектный комитет'}).click();
+    await page.getByRole('menuitem', {name:'Открепить', exact:true}).press('Enter');
+    await expect(catalogue).toBeFocused();
+    await expect(nav.getByText('Закреплённые', { exact: true })).toHaveCount(0);
+    await expect(catalogue).toHaveAttribute('aria-current', 'location');
+    await expect(page.getByRole('heading', {name:'Проектный комитет', exact:true})).toBeVisible();
+    await page.getByRole('navigation', {name:'Навигация страницы'}).getByRole('button', {name:'Все пространства'}).click();
+    await page.reload();
+    await expect(pinned).toHaveCount(0);
+    await expect(page.getByRole('button', {name:'Открыть пространство: Проектный комитет'})).toBeVisible();
+  });
+}

@@ -76,7 +76,8 @@ export type AssistantDialog = {
 export type Settings = { network: 'wifi' | 'mobile' | 'offline'; wifiOnly: boolean; deleteLocal: boolean; notifications: boolean; quality: '64' | '128'; agentName: string };
 export type Connection = { address: string; organization: string };
 // Optional for browser data saved before workspace creation was added.
-export type AppState = { version: 1; demoScaleVersion?: number; records: Recording[]; drafts: Draft[]; folders: Folder[]; meetings: Meeting[]; dialogs: AssistantDialog[]; createdWorkspaces?: CreatedWorkspace[]; workspaceDetails?: {workspaceId:string;server:string;owner:string;name:string;description:string}[]; memberSelections?: {workspaceId:string;server:string;owner:string;members:Workspace['members']}[]; settings: Settings; server: Connection | null; authenticated: boolean };
+export type WorkspacePin = { workspaceId: string; server: string; owner: string };
+export type AppState = { version: 1; demoScaleVersion?: number; records: Recording[]; drafts: Draft[]; folders: Folder[]; meetings: Meeting[]; dialogs: AssistantDialog[]; workspacePins?: WorkspacePin[]; createdWorkspaces?: CreatedWorkspace[]; workspaceDetails?: {workspaceId:string;server:string;owner:string;name:string;description:string}[]; memberSelections?: {workspaceId:string;server:string;owner:string;members:Workspace['members']}[]; settings: Settings; server: Connection | null; authenticated: boolean };
 export type Filters = { areaId: string; source: Source | 'all'; status: 'all' | 'processing' | 'attention' | 'ready'; folderId: string; sort: 'newest' | 'oldest' | 'title'; query: string; scroll: number };
 export type ListScope = { kind: 'all' | 'area' | 'folder'; areaId?: string; folderId?: string };
 export type RecordSection = 'summary' | 'transcript' | 'assistant' | 'details';

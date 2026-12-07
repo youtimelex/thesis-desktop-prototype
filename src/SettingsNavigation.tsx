@@ -5,7 +5,7 @@ export const settingsSections = [
  { id: 'connection', label: 'Подключение', icon: 'database' },
  { id: 'appearance', label: 'Оформление', icon: 'settings' },
  { id: 'account', label: 'Аккаунт', icon: 'user' },
- { id: 'recording', label: 'Запись и отправка', icon: 'microphone' },
+ { id: 'recording', label: 'Запись и обработка', icon: 'microphone' },
  { id: 'notifications', label: 'Уведомления', icon: 'bell' },
  { id: 'storage', label: 'Хранилище', icon: 'folder' },
 ] as const;

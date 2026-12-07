@@ -3,7 +3,7 @@ import { canShowFocusRecordList, FocusRecordList } from './FocusRecordList.tsx';
 import {BrandHeader} from './BrandHeader.tsx';
 import { SpaceNavigation } from './SpaceNavigation.tsx';
 import { SettingsSidebar } from './SettingsNavigation.tsx';
-import { Sidebar as VSidebar, SidebarProvider, SidebarGroup, SidebarGroupLabel, SidebarGroupAction, SidebarMenuButton, SidebarContent, SidebarFooter, SidebarMenu, SidebarMenuItem, SidebarMenuBadge, SidebarTrigger, SidebarInset, SidebarInsetHeader, useSidebar, Sheet, SheetContent, SheetTitle, SheetDescription, Alert, AlertDescription, Loader, Toggle as VToggle, Button as VButton, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
+import { Sidebar as VSidebar, SidebarProvider, SidebarGroup, SidebarMenuButton, SidebarContent, SidebarFooter, SidebarMenu, SidebarMenuItem, SidebarMenuBadge, SidebarTrigger, SidebarInset, SidebarInsetHeader, useSidebar, Sheet, SheetContent, SheetTitle, SheetDescription, Alert, AlertDescription, Loader, Toggle as VToggle, Button as VButton, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
 import { lazy, memo, Suspense, useEffect, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import Library from './Library.tsx';
 import MeetingHome from './MeetingHome.tsx';
@@ -240,7 +240,7 @@ function Sidebar() {
         <SidebarMenuItem><SidebarMenuButton isActive={allActive} aria-label="Все записи" aria-current={allActive?'page':undefined} onClick={()=>navigate(()=>openList({kind:'all'}))}><Icon name="list" size={16}/><span>Все записи</span></SidebarMenuButton><SidebarMenuBadge>{visibleRecords(state).length+state.drafts.length+state.meetings.filter(m=>m.server===state.server?.address&&!['completed','cancelled'].includes(m.stage)).length}</SidebarMenuBadge></SidebarMenuItem>
         <SidebarMenuItem><SidebarMenuButton isActive={assistantActive} aria-label="Ассистент" aria-current={assistantActive?'page':undefined} onClick={()=>navigate(()=>go({page:'assistant',listScope:null}))}><Icon name="chat" size={16}/><span>Ассистент</span></SidebarMenuButton></SidebarMenuItem>
       </SidebarMenu></SidebarGroup></nav>
-      <SidebarGroup><SidebarGroupLabel>Пространства</SidebarGroupLabel><SpaceNavigation activeArea={area}/></SidebarGroup>
+      <SpaceNavigation activeArea={area}/>
       </SidebarContent>
       <SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton aria-label="Настройки" onClick={()=>navigate(()=>go({page:'settings'}))}><Icon name="settings" size={16}/><span>Настройки</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarFooter>
     </VSidebar>;

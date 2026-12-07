@@ -1,7 +1,8 @@
+import { WorkspacePinMenuItem } from './WorkspacePinMenuItem.tsx';
 import { WorkspaceRenameDialog, WorkspaceRenameMenuItem } from './WorkspaceRename.tsx';
 import {useEffect,useRef,useState} from 'react';
-import { SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarMenuAction, SidebarMenuBadge, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, useSidebar, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
-import { areaRecordCount, canManageInvitationDrafts, pluralRecords, workspaceList } from './model.ts';
+import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarMenuAction, SidebarMenuBadge, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, useSidebar, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
+import { areaRecordCount, isWorkspacePinned, canManageInvitationDrafts, pluralRecords, workspaceList } from './model.ts';
 import { useStore } from './store.tsx';
 import { useNav } from './navigation.tsx';
 import { Icon, MenuItem } from './ui.tsx';
@@ -14,8 +15,10 @@ export function SpaceNavigation({ activeArea }: { activeArea?: string | null }) 
  const [hover,setHover]=useState(()=>window.matchMedia('(hover:hover) and (pointer:fine)').matches);
  useEffect(()=>{const q=window.matchMedia('(hover:hover) and (pointer:fine)');const sync=()=>setHover(q.matches);q.addEventListener('change',sync);return()=>q.removeEventListener('change',sync);},[]);
  const navigate=(action:()=>void)=>{action();setOpenMobile(false);};
- const spaces=[{id:'personal',name:'Личное',members:[]},...workspaceList(state)];
- return <><TooltipProvider><nav aria-label="Пространства"><SidebarMenu><SidebarMenuItem><SidebarMenuButton isActive={route.page==='workspaces'} aria-current={route.page==='workspaces'?'page':undefined} aria-label="Все пространства" onClick={()=>navigate(()=>go({page:'workspaces'}))}><Icon name="listAlt" size={16}/><span>Все пространства</span></SidebarMenuButton></SidebarMenuItem>{spaces.map(space=>{
+ const catalogueButton = useRef<HTMLButtonElement>(null);
+ const pinnedSpaces = workspaceList(state).filter(space => isWorkspacePinned(state, space.id));
+ const catalogueActive = route.page === 'workspaces' || Boolean(activeArea && activeArea !== 'personal' && !pinnedSpaces.some(space => space.id === activeArea));
+ const renderSpace = (space: {id: string; name: string; members: {name: string}[]}) => {
   const count=areaRecordCount(state,space.id);
   const folders=state.folders.filter(f=>f.areaId===space.id&&f.server===state.server?.address);
   return <SidebarMenuItem key={space.id} className="space-nav-item" data-action-hover={hover ? 'true' : 'false'}>
@@ -32,6 +35,7 @@ export function SpaceNavigation({ activeArea }: { activeArea?: string | null }) 
      queueMicrotask(()=>action?.blur());
      return false;
     }}>
+     <WorkspacePinMenuItem workspaceId={space.id} onChange={() => requestAnimationFrame(() => catalogueButton.current?.focus())}/>
      <WorkspaceRenameMenuItem workspaceId={space.id} onRename={setRenameId}/>
      <MenuItem icon="folder" onSelect={()=>navigate(()=>go({page:'folders',areaId:space.id}))}>Управление папками</MenuItem>
      {(space.members.length>0 || canManageInvitationDrafts(state,space.id))&&<MenuItem icon="users" onSelect={()=>navigate(()=>go({page:'members',areaId:space.id}))}>Участники</MenuItem>}
@@ -39,5 +43,18 @@ export function SpaceNavigation({ activeArea }: { activeArea?: string | null }) 
     </DropdownMenuContent>
    </DropdownMenu>
   </SidebarMenuItem>;
- })}</SidebarMenu></nav></TooltipProvider><WorkspaceRenameDialog workspaceId={renameId} onClose={()=>setRenameId(null)}/></>;
+ };
+ return <><TooltipProvider><nav aria-label="Пространства">
+  <SidebarGroup><SidebarGroupLabel>Пространства</SidebarGroupLabel><SidebarMenu>
+   {renderSpace({id:'personal',name:'Личное',members:[]})}
+   <SidebarMenuItem><SidebarMenuButton ref={catalogueButton} isActive={catalogueActive}
+    aria-current={route.page === 'workspaces' ? 'page' : catalogueActive ? 'location' : undefined}
+    aria-label="Все пространства" onClick={()=>navigate(()=>go({page:'workspaces'}))}>
+    <Icon name="listAlt" size={16}/><span>Все пространства</span>
+   </SidebarMenuButton></SidebarMenuItem>
+  </SidebarMenu></SidebarGroup>
+  {pinnedSpaces.length > 0 && <SidebarGroup><SidebarGroupLabel>Закреплённые</SidebarGroupLabel>
+   <SidebarMenu>{pinnedSpaces.map(renderSpace)}</SidebarMenu>
+  </SidebarGroup>}
+ </nav></TooltipProvider><WorkspaceRenameDialog workspaceId={renameId} onClose={()=>setRenameId(null)}/></>;
 }

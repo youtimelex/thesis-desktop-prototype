@@ -133,8 +133,13 @@ test('Assistant conversation rename and deletion do not remove source recordings
 test('offline Assistant preserves input and disables sending', async ({ page }) => {
   const s = initialState(); s.settings.network = 'offline'; await seed(page, s); await newDialog(page); await page.getByRole('textbox', { name: 'Вопрос Ассистенту' }).fill('Сохранённый вопрос'); await expect(page.getByRole('button', { name: 'Отправить вопрос', exact: true })).toBeDisabled(); await page.reload(); await expect(page.getByRole('textbox', { name: 'Вопрос Ассистенту' })).toHaveValue('Сохранённый вопрос');
 });
-test('settings persist; sign-out retains connection and local drafts', async ({ page }) => {
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click(); await page.getByRole('button', { name: 'Запись и отправка', exact: true }).click(); await page.getByRole('switch', { name: 'Отправлять только по Wi-Fi' }).click(); await page.reload(); await expect(page.getByRole('switch', { name: 'Отправлять только по Wi-Fi' })).toHaveAttribute('aria-checked', 'false');
+test('appearance persists and sign-out retains connection and local drafts', async ({ page }) => {
+  await page.goto('/#/settings/appearance');
+  const theme = page.getByRole('combobox', { name: 'Тема оформления' });
+  await theme.click();
+  await page.getByRole('option', { name: 'Светлая', exact: true }).click();
+  await page.reload();
+  await expect(theme).toContainText('Светлая');
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click(); await page.getByRole('button', { name: 'Выйти из профиля' }).click(); await expect(page.getByRole('button', { name: 'Войти через SSO' })).toBeVisible(); await expect(page.getByText('thesis.sever.ru', { exact: true })).toBeVisible(); expect((await saved(page)).drafts.length).toBe(1);
 });
 test('server discovery precedes SSO and changing server isolates old recordings', async ({ page }) => {

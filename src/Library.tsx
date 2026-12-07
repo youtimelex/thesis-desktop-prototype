@@ -1,3 +1,4 @@
+import { WorkspacePinMenuItem } from './WorkspacePinMenuItem.tsx';
 import { canManageInvitationDrafts } from './model.ts';
 import {WorkspaceRenameMenuItem,WorkspaceRenameDialog} from './WorkspaceRename.tsx';
 import {PageHeader, PanelHeader} from './PageHeader.tsx';
@@ -92,8 +93,22 @@ export default function Library({ scope, searchMode = false }: { scope: ListScop
   const searchScopeLabel = `${searchScope}${filteredFolderName ? ` · папка «${filteredFolderName}»` : ''}`;
   const assistantDescription = `Новый диалог по папке «${title}»`;
   const searchInput = <InputGroupInput disabled={controlsDisabled} data-vini-input="true" showStartIcon={false} showEndIcon={false} ref={searchRef} id="library-search" type="search" aria-label={`Поиск: ${searchScopeLabel}`} aria-describedby="library-search-scope" placeholder="Название, дата" value={filters.query} onChange={e=>update({query:e.target.value})}/>;
+  const macKeyboard = /Mac|iPhone|iPad/.test(navigator.platform);
   // Keep the input group's layout intact; its disabled input cannot receive focus or hover.
-  const searchGroup = <InputGroup className="library-search-group" role={controlsDisabled ? 'group' : undefined} tabIndex={controlsDisabled ? 0 : undefined} aria-label={controlsDisabled ? `Поиск недоступен: ${searchScopeLabel}` : undefined} aria-describedby={controlsDisabled ? 'library-search-scope' : undefined}><InputGroupAddon align="inline-start"><Icon name="search" size={18}/></InputGroupAddon>{controlsDisabled ? searchInput : <LibraryTooltip label="Поиск по названию или дате" trigger={searchInput} />}<InputGroupAddon align="inline-end">{filters.query ? <InputGroupButton iconOnly aria-label="Очистить поиск" onClick={()=>{update({query:''});searchRef.current?.focus();}}><Icon name="close"/></InputGroupButton> : <KbdGroup aria-label={/Mac|iPhone|iPad/.test(navigator.platform) ? 'Command + K' : 'Control + K'}><Kbd aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}</Kbd><Kbd aria-hidden="true">K</Kbd></KbdGroup>}</InputGroupAddon></InputGroup>;
+  const searchGroup = <InputGroup className="library-search-group" role={controlsDisabled ? 'group' : undefined}
+    tabIndex={controlsDisabled ? 0 : undefined} aria-label={controlsDisabled ? `Поиск недоступен: ${searchScopeLabel}` : undefined}
+    aria-describedby={controlsDisabled ? 'library-search-scope' : undefined}>
+    <InputGroupAddon align="inline-start"><Icon name="search" size={18}/></InputGroupAddon>
+    {controlsDisabled ? searchInput : <LibraryTooltip label="Поиск по названию или дате" trigger={searchInput} />}
+    <InputGroupAddon align="inline-end">
+      {filters.query
+        ? <InputGroupButton iconOnly aria-label="Очистить поиск" onClick={()=>{update({query:''});searchRef.current?.focus();}}><Icon name="close"/></InputGroupButton>
+        : <KbdGroup aria-label={macKeyboard ? 'Command + K' : 'Control + K'}>
+          <Kbd aria-hidden="true"><span className="library-shortcut-label">{macKeyboard ? '⌘' : 'Ctrl'}</span></Kbd>
+          <Kbd aria-hidden="true"><span className="library-shortcut-label">K</span></Kbd>
+        </KbdGroup>}
+    </InputGroupAddon>
+  </InputGroup>;
   const moveListFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target instanceof HTMLButtonElement) || !event.target.classList.contains('record-row-open')) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -113,6 +128,7 @@ export default function Library({ scope, searchMode = false }: { scope: ListScop
           {!searchMode && <AddMenu areaId={creationArea} />}
           {!searchMode && scope.kind !== 'all' && <Menu label="Действия пространства" trigger={<IconButton icon={scope.kind === 'area' ? 'moreVertical' : 'more'} label="Ещё" />}>
             {scope.kind === 'area' && <MenuItem icon="chat" onSelect={() => startDialog({ mode: 'auto', areaId: scope.areaId ?? 'personal', recordIds: [] })}>Ассистент</MenuItem>}
+            {scope.kind === 'area' && workspace && <WorkspacePinMenuItem workspaceId={workspace.id}/>}
             <WorkspaceRenameMenuItem workspaceId={scope.areaId??'personal'} onRename={setRenameWorkspaceId}/>
             {workspace && (workspace.members.length > 0 || canManageInvitationDrafts(state,workspace.id)) && <MenuItem icon="users" onSelect={() => go({ page: 'members', areaId: workspace.id })}>Участники</MenuItem>}
             <MenuItem icon="folder" onSelect={() => go({ page: 'folders', areaId: scope.areaId === 'legacy' ? null : scope.areaId ?? 'personal' })}>Управление папками</MenuItem>
@@ -158,10 +174,11 @@ function RecordRow({ record, scope, searchMode }: { record: Recording; scope: Li
   const scoped = scope.kind !== 'all';
   const selected = route.page === 'record' && route.id === record.id || route.page === 'meeting' && state.meetings.some(meeting => meeting.id === route.id && meeting.resultId === record.id);
   const status = statusPresentation(record, state.settings);
+  const statusTone = status.tone === 'accent' ? 'accent-primary' : status.tone;
   const ordinary = record.status === 'ready' && !record.operation && !record.noSpeech;
   const statusText = `${status.label}${status.percent !== undefined ? ` · ${status.percent}%` : ''}`;
   return <Item className={`record-row${selected ? ' is-selected' : ''}`} data-testid={`record-row-${record.id}`}><button className="record-row-open" aria-current={selected ? 'true' : undefined} onClick={() => openRecord(record.id, scope, searchMode)} aria-label={`${record.title}, ${SOURCE_NAMES[record.source]}, ${!scoped ? `${areaName(record.areaId, state)}, ` : ''}${dateLabel(record.createdAt)}, ${formatDuration(record.duration)}, ${statusText}`}>
-    <RecordSource record={record}/><CompactRowContent title={record.title} status={ordinary ? undefined : statusText} tone={status.tone} areaId={record.areaId} scoped={scoped} date={dateLabel(record.createdAt, false)} duration={formatDuration(record.duration)}/>
+    <RecordSource record={record}/><CompactRowContent title={record.title} status={ordinary ? undefined : statusText} tone={statusTone} areaId={record.areaId} scoped={scoped} date={dateLabel(record.createdAt, false)} duration={formatDuration(record.duration)}/>
   </button><span className="row-actions"><RecordMenu record={record} onDelete={() => closeRecord(record.id)} /></span></Item>;
 }
 export function RecordSource({record, size = 19}:{record:Recording; size?: 19 | 24}) {

@@ -30,6 +30,7 @@
 .space-nav-item:has([data-slot="sidebar-menu-action"][aria-expanded="true"]) [data-slot="sidebar-menu-action"] {opacity:1;pointer-events:auto;}
 /* ItemMedia supplies icon semantics/layout; the product brand adds its token-based frame. */
 .atlas-brand>[data-slot="item-media"] {width:var(--vini-base-sizing-500);height:var(--vini-base-sizing-500);border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);border-radius:var(--vini-base-border-radius-400);background:var(--vini-theme-main-surface);}
+.atlas-brand-icon {color:var(--vini-theme-acc-foreground-primary);}
 /* One shell navigation band; record toolbar is portalled here to preserve source-aware return. */
 .dashboard-topbar {min-width:0;}
 .page-navigation-fallback,#page-toolbar-slot {min-width:0;flex:1;}
@@ -126,8 +127,6 @@ button.atlas-brand:focus-visible{outline:2px solid var(--acc-focus);outline-offs
 .dashboard-shell .section-header .assistant-index-search {padding:0;}
 .dashboard-shell .home-workspace {padding-top:0;}
 .dashboard-shell .home-workspace>.section-header {margin-inline:-32px;}
-.dashboard-shell .spaces-page>.page-inner {padding:0 28px 36px;}
-.dashboard-shell .spaces-page .section-header {margin-inline:-28px;margin-bottom:24px;}
 @media(max-width:1050px){.dashboard-shell .home-workspace>.section-header {margin-inline:-24px;}}
 @media(max-width:760px){.dashboard-shell .home-workspace>.section-header {margin-inline:-18px;}}
 @media(max-width:480px){
@@ -140,8 +139,7 @@ button.atlas-brand:focus-visible{outline:2px solid var(--acc-focus);outline-offs
 .dashboard-shell .section-header {padding:24px var(--page-gutter) 16px;}
 .dashboard-shell .home-workspace {max-width:none;padding:0 var(--page-gutter);gap:var(--section-gap);}
 .dashboard-shell .home-workspace>.section-header {margin-inline:calc(-1 * var(--page-gutter));border-bottom:0;}
-.dashboard-shell .spaces-page>.page-inner {max-width:none;padding:0 var(--page-gutter) 36px;}
-.dashboard-shell .spaces-page .section-header {margin-inline:calc(-1 * var(--page-gutter));margin-bottom:var(--section-gap);}
+.dashboard-shell .spaces-page>.page-scroll {padding:var(--section-gap) var(--page-gutter) 36px;}
 .dashboard-shell .assistant-index-list {padding:var(--section-gap) var(--page-gutter) 24px;}
 .dashboard-shell .assistant-index-row {padding-inline:0;align-items:center;}
 .dashboard-shell .linear-view.mode-list .records-pane .library-page {padding:var(--section-gap) var(--page-gutter) 24px;}

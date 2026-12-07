@@ -64,6 +64,20 @@ class AssistantApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
+export type MeetingBriefPoint = { text: string; recordId: string };
+export type MeetingBrief = { decisions: MeetingBriefPoint[]; questions: MeetingBriefPoint[] };
+
+export async function generateMeetingBrief(body: string, signal: AbortSignal): Promise<MeetingBrief> {
+  const base = apiBase();
+  if (!base) throw new Error('Для подготовки откройте прототип в режиме предпросмотра с Ассистентом.');
+  const response = await post({ base }, 'preparation', body, 'application/json', signal);
+  const result = await response.json();
+  const valid = (points: unknown) => Array.isArray(points) && points.every(point =>
+    typeof point?.text === 'string' && point.text.trim() && typeof point.recordId === 'string');
+  if (!valid(result?.decisions) || !valid(result?.questions)) throw new Error('Ассистент вернул неполную подготовку.');
+  return result;
+}
+
 export async function diarizeAudio(connection: AssistantConnection, audio: Blob, signal: AbortSignal): Promise<SpeakerTurn[]> {
   const response = await post(connection, 'transcribe?diarization=1', audio, audio.type, signal);
   const { turns } = await response.json();

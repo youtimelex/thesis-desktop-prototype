@@ -172,6 +172,7 @@ body,.desktop-app { background:var(--main-space); }
 .vini-spaces-group .space-navigation { padding-inline:0; }
 .library-search-group { flex:0 1 200px;min-width:160px; }
 .library-search-group input { min-width:0; }
+.library-search-group:not(:has(input:disabled)) .library-shortcut-label { color:var(--vini-theme-acc-foreground-primary); }
 .vini-filter-options { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px; }
 .vini-filter-choice { display:flex;align-items:center;gap:10px;cursor:pointer; }
 .list-detail-app.has-player .desktop-main { border-bottom:0; }

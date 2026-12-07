@@ -67,3 +67,34 @@
 /* Annotation review: compact empty calendar and no redundant page heading. */
 .home-heading {justify-content:flex-end;}
 .home-empty-heading {margin:0;font:inherit;}
+
+.home-preparation {min-width:0;}
+.home-preparation--expanded {
+  border-radius:var(--vini-base-border-radius-400);
+  box-shadow:inset 0 0 0 var(--vini-base-border-width-500) var(--vini-theme-main-border);
+}
+.home-preparation-heading {margin:0;font:inherit;}
+.home-preparation-panel {
+  padding:0 calc(var(--vini-base-spacing-500) + var(--vini-base-border-width-500)) var(--vini-base-spacing-500);
+}
+.home-preparation-progress {color:var(--vini-theme-main-foreground-secondary);text-align:end;}
+.home-preparation-groups {
+  display:grid;
+  gap:var(--vini-base-spacing-500);
+}
+.home-preparation-groups > div {
+  border-block-start:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);
+  padding-block-start:var(--vini-base-spacing-300);
+}
+.home-preparation-groups h4 {margin:0;}
+.home-preparation-groups ul {
+  display:grid;
+  gap:var(--vini-base-spacing-200);
+  margin:var(--vini-base-spacing-300) 0 0;
+  padding-inline-start:var(--vini-base-spacing-500);
+  list-style:disc outside;
+}
+.home-preparation-groups li {overflow-wrap:anywhere;}
+.home-preparation-groups li::marker {color:var(--vini-theme-main-foreground-secondary);}
+.home-preparation-source {vertical-align:middle;}
+.home-preparation-error {justify-content:start;}

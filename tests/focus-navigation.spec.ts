@@ -657,6 +657,101 @@ test('home recent records offer all records and return to home', async ({ page }
   await expect(page).toHaveURL(/#\/home$/);
 });
 
+test('meeting preparation retries, cites each source and reuses the result on return', async ({ page }) => {
+  let requests = 0;
+  let releaseFirstResponse: () => void = () => {};
+  const firstResponse = new Promise<void>(resolve => { releaseFirstResponse = resolve; });
+  await page.route('**/api/thesis-assistant/preparation', async route => {
+    requests++;
+    const body = route.request().postDataJSON();
+    const ids = body.sources.map((source: { recordId: string }) => source.recordId);
+    expect(body.meetingTitle).toBe('Проектный комитет');
+    expect(ids).toEqual(expect.arrayContaining(['project-committee', 'team-sync']));
+    expect(ids).not.toContain('budget-discussion');
+    if (requests === 1) {
+      await firstResponse;
+      return route.fulfill({ status: 503, json: { error: 'Сервис временно недоступен.' } });
+    }
+    return route.fulfill({ json: {
+      decisions: [{ text: 'В релиз войдёт диктофон.', recordId: 'project-committee' }],
+      questions: [{ text: 'Получено ли подтверждение администратора?', recordId: 'team-sync' }],
+    } });
+  });
+  await page.goto('/?preview=1#/home');
+  const continuation = page.getByRole('region', { name: 'Продолжить работу' });
+  const card = continuation.getByRole('region', { name: 'К встрече «Проектный комитет»' });
+  const progress = card.locator('[data-slot="item-actions"]').getByText('Ассистент готовит сводку…', { exact: true });
+  await expect(progress).toBeVisible();
+  await expect(card.getByRole('status')).toContainText('Ассистент готовит сводку…');
+  releaseFirstResponse();
+  await expect(card.getByRole('alert')).toContainText('Сервис временно недоступен.');
+  await expect(progress).toHaveCount(0);
+  await card.getByRole('button', { name: 'Повторить' }).click();
+  await expect(card.getByRole('status')).toContainText('1 решение · 1 открытый вопрос');
+  await expect(progress).toHaveCount(0);
+  const disclosure = card.getByRole('button', { name: 'К встрече «Проектный комитет»' });
+  const sources = card.getByRole('button', { name: /^Источник для/ });
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(sources).toHaveCount(0);
+  await disclosure.press('Enter');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await expect(disclosure).toBeFocused();
+  await expect(card.getByRole('heading', { name: 'Решения', exact: true })).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Открытые вопросы' })).toBeVisible();
+  await expect(card.getByRole('listitem')).toHaveCount(2);
+  await expect(sources).toHaveCount(2);
+  await expect(card.getByRole('listitem').first()).toContainText('В релиз войдёт диктофон.');
+  await expect(sources.first()).not.toContainText('В релиз войдёт диктофон.');
+  await sources.first().focus();
+  await expect(page.getByRole('tooltip')).toContainText('Проектный комитет ·');
+  for (const [index, id] of ['project-committee', 'team-sync'].entries()) {
+    const source = sources.nth(index);
+    await source.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`#/records/${id}/summary$`));
+    await page.locator('.unified-window-toolbar').getByRole('button', { name: 'Назад', exact: true }).click();
+    await expect(source).toBeFocused();
+  }
+  await page.getByRole('button', { name: 'Следующие даты' }).click();
+  await expect(card).toBeVisible();
+  await page.getByRole('switch', { name: 'Показать примеры совещаний' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(continuation.getByRole('button', { name: /^Продолжить запись/ })).toBeVisible();
+  await page.getByRole('switch', { name: 'Показать примеры совещаний' }).click();
+  await expect(sources).toHaveCount(2);
+  await disclosure.press('Space');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(sources).toHaveCount(0);
+  expect(requests).toBe(2);
+});
+
+test('meeting preparation replaces the cached summary citation after a transcript edit', async ({ page }) => {
+  const changedText = 'Решили выпускать мобильный клиент в пятницу.';
+  let requests = 0;
+  await page.route('**/api/thesis-assistant/preparation', route => {
+    const source = route.request().postDataJSON().sources.find((s: { recordId: string }) => s.recordId === 'project-committee');
+    requests++;
+    expect(source.material).toBe(requests === 1 ? 'summary' : 'transcript');
+    if (requests > 1) expect(source.text).toContain(changedText);
+    return route.fulfill({ json: { decisions: [{
+      recordId: source.recordId, text: requests === 1 ? 'Первый мобильный релиз' : changedText,
+    }], questions: [] } });
+  });
+  await page.goto('/?preview=1#/home');
+  const card = page.getByRole('region', { name: 'К встрече «Проектный комитет»' });
+  await card.getByText('К встрече «Проектный комитет»', { exact: true }).click();
+  await card.getByRole('button', { name: /^Источник для «Первый мобильный релиз»/ }).click();
+  await page.getByRole('tab', { name: /Транскрипция/ }).click();
+  await page.locator('.transcript-segment').first().hover();
+  await page.getByRole('button', { name: 'Редактировать реплику 00:00' }).click();
+  await page.getByRole('textbox', { name: 'Текст реплики' }).fill(changedText);
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await page.locator('.unified-window-toolbar').getByRole('button', { name: 'Назад', exact: true }).click();
+  await expect(card.getByRole('listitem').filter({ hasText: changedText })).toBeVisible();
+  await card.getByRole('button', { name: `Источник для «${changedText}»` }).click();
+  await expect(page).toHaveURL(/#\/records\/project-committee\/transcript$/);
+  expect(requests).toBe(2);
+});
+
 test('home continuation offers all records and returns to home', async ({ page }) => {
   await page.goto('/?preview=1#/home');
   await page.getByRole('button', { name: /Открыть запись: Планирование пилота/ }).click();

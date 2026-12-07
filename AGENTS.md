@@ -67,8 +67,9 @@ sharing and printing have real browser effects as described in chapter 3.
 For VINi interface work, use `.agents/skills/vini-ds/SKILL.md` and the project-local `vini-ds` MCP server.
 <!-- END:vini-npm -->
 
-Preserve the blue main accent, red recording action and independent semantic
-status colors. Settings use native VINi Card composition. The blue informational
+Keep VINTEO Orange with neutral Main surfaces as the default appearance.
+Preserve the red recording action and independent semantic status colors.
+Settings use native VINi Card composition. The blue informational
 Alert in the record list is a documented product exception. Use installed public
 components, props, slots and tokens; verify the actual client MCP project identity
 before interpreting its results as this project's contract.
