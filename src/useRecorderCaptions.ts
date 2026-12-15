@@ -26,7 +26,10 @@ export function useRecorderCaptions(audio: RecorderAudio | undefined, base?: str
     let finishing = false;
     let cancelled = false;
     let connection = 0;
-    let active: WebSocket = connect();
+    let active: WebSocket | undefined;
+    // A discarded mount (including StrictMode's setup/cleanup probe) must not
+    // start a real session. Subscribe immediately and buffer PCM until ready.
+    queueMicrotask(() => { if (!cancelled) active = connect(); });
     function fallback() {
       if (cancelled) return;
       cancelled = true;
@@ -36,17 +39,17 @@ export function useRecorderCaptions(audio: RecorderAudio | undefined, base?: str
         : undefined);
       for (const socket of sockets) socket.close();
     }
-    function send(block: CapturedBlock) {
-      active.send(block.pcm);
+    function send(socket: WebSocket, block: CapturedBlock) {
+      socket.send(block.pcm);
       sentThrough = block.start + block.pcm.byteLength / (captureSampleRate * 2);
     }
     const unsubscribe = audio.subscribe({
       append(block) {
         if (cancelled) return;
         start ??= block.start;
-        if (ready && active.readyState === WebSocket.OPEN) {
+        if (ready && active?.readyState === WebSocket.OPEN) {
           if (active.bufferedAmount > 384_000) return fallback();
-          send(block);
+          send(active, block);
         } else {
           bufferedBytes += block.pcm.byteLength;
           if (bufferedBytes > 384_000) return fallback();
@@ -55,7 +58,7 @@ export function useRecorderCaptions(audio: RecorderAudio | undefined, base?: str
       },
       finish() {
         finishing = true;
-        if (ready && active.readyState === WebSocket.OPEN) active.send('finish');
+        if (ready && active?.readyState === WebSocket.OPEN) active.send('finish');
       },
     });
 
@@ -69,7 +72,7 @@ export function useRecorderCaptions(audio: RecorderAudio | undefined, base?: str
         if (event.type === 'ready') {
           if (socket !== active) return;
           ready = true;
-          for (const block of queue.splice(0)) send(block);
+          for (const block of queue.splice(0)) send(socket, block);
           bufferedBytes = 0;
           if (finishing) socket.send('finish');
           return;

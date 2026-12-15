@@ -26,17 +26,20 @@
  */
 import { LiveWaveform } from '@vini-ds/ui';
 import { useEffect, useState } from 'react';
-import { waveformLevel } from './microphone.ts';
+import { waveformHistorySize, waveformLevel } from './microphone.ts';
 
-const historySize = 120;
 const updateInterval = 30;
 
-export function RecorderWaveform({ analyser }: { analyser?: AnalyserNode }) {
+export function RecorderWaveform({ analyser, empty }: { analyser?: AnalyserNode; empty: boolean }) {
   const [levels, setLevels] = useState<number[]>([]);
+
+  // Resume creates a new analyser. Only a cleared draft starts a new history.
+  useEffect(() => {
+    if (empty) setLevels([]);
+  }, [empty]);
 
   useEffect(() => {
     if (!analyser) return;
-    setLevels([]);
     const samples = new Float32Array(analyser.fftSize);
     let lastUpdate = 0;
     const measure = (now: number) => {
@@ -45,7 +48,7 @@ export function RecorderWaveform({ analyser }: { analyser?: AnalyserNode }) {
         analyser.getFloatTimeDomainData(samples);
         const energy = samples.reduce((sum, sample) => sum + sample * sample, 0);
         const level = waveformLevel(Math.sqrt(energy / samples.length));
-        setLevels(previous => [...previous.slice(1 - historySize), level]);
+        setLevels(previous => [...previous.slice(1 - waveformHistorySize), level]);
       }
       frame = requestAnimationFrame(measure);
     };
@@ -53,5 +56,5 @@ export function RecorderWaveform({ analyser }: { analyser?: AnalyserNode }) {
     return () => cancelAnimationFrame(frame);
   }, [analyser]);
 
-  return <LiveWaveform active={Boolean(analyser) || levels.length > 0} samples={levels} mode="scrolling" size="lg" color="accent" />;
+  return <LiveWaveform active={Boolean(analyser) || levels.length > 0} samples={levels} mode="scrolling" size="sm" color="accent" />;
 }

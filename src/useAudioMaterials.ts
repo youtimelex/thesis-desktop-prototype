@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react';
-import { connectAssistantApi, diarizeAudio, summarizeAudioText, transcribeAudioPart, type AssistantConnection, type SpeakerTurn } from './assistantApi.ts';
+import { diarizeAudio, summarizeAudioText, transcribeAudioPart, type AssistantConnection, type SpeakerTurn } from './assistantApi.ts';
+import { checkAssistantApi } from './assistantConnection.ts';
 import { assistantSourceBudget } from './assistantContext.ts';
 import { readAudioParts, readLocalAudio } from './local-audio.ts';
 import { UNKNOWN_SPEAKER, waitingReason, type Action, type AudioMaterialEvent } from './model.ts';
 import type { AppState, AudioCheckpointJob, Recording, Segment, TranscriptWord, TranscriptWordUpdate } from './types.ts';
+
+async function reconnectAudio(signal: AbortSignal) {
+  const service = await checkAssistantApi(signal);
+  signal.throwIfAborted();
+  if (service.status === 'connected') return service.connection;
+  if (service.status === 'local') throw new Error('В этом режиме доступна только аудиозапись.');
+  if (service.status === 'disabled') throw new Error('Распознавание речи отключено на сервере.');
+  throw new Error('Сервис распознавания временно недоступен. Повторите попытку.');
+}
 
 function summaryBatches(parts: string[]) {
   const batches: string[] = [];
@@ -166,8 +176,7 @@ export async function alignSavedAudioWords(record: Recording, signal: AbortSigna
   if (!audioId) return [];
   const run = async () => {
     signal.throwIfAborted();
-    const api = connection ?? await connectAssistantApi(signal);
-    if (!api) throw new Error('Сервис распознавания недоступен. Повторите попытку.');
+    const api = connection ?? await reconnectAudio(signal);
     const parts = await readAudioParts(audioId, 0, record.transcript);
     if (!parts.length) throw new Error('Сохранённое аудио недоступно в этом браузере.');
     const updates: TranscriptWordUpdate[] = [];
@@ -283,8 +292,7 @@ export function useAudioMaterials(state: AppState, dispatch: Dispatch<Action>, c
           return;
         }
       }
-      const api = connection ?? await connectAssistantApi(signal);
-      if (!api) throw new Error('Сервис обработки недоступен. Повторите попытку.');
+      const api = connection ?? await reconnectAudio(signal);
       await processAudio(record, api, signal, emit);
     };
     const task = navigator.locks

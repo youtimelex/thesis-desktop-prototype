@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './acceptance-test.ts';
 
 test('settings uses the same VINi confirmation and cancel restores focus', async ({ page }) => {
   await page.goto('/?preview=1#/settings/connection');

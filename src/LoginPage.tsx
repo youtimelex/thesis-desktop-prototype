@@ -13,6 +13,7 @@ import { isOnServer, normalizeServer } from './model.ts';
 import { useNav } from './navigation.tsx';
 import { useStore } from './store.tsx';
 import { Icon } from './ui.tsx';
+import { usePrimaryActionVariant } from './appearance.tsx';
 import './login-layout.css';
 
 export function ServerChangeDialog({ open, onClose, onConfirm, target }: {
@@ -66,6 +67,7 @@ function ServerAddressHelp() {
 
 export default function LoginPage() {
   const { state, dispatch } = useStore();
+  const primary = usePrimaryActionVariant();
   const { go } = useNav();
   const [address, setAddress] = useState(SERVER);
   const [error, setError] = useState('');
@@ -140,7 +142,7 @@ export default function LoginPage() {
                 </ItemContent>
               </Item>
               <Stack gap="300" role="group" aria-label="Действия входа">
-                <Button autoFocus className="login-action" variant="primary" color="accent" state={signingIn ? 'progress' : undefined} onClick={signIn} startIcon={<Icon name="shield" size={18} />}>
+                <Button autoFocus className="login-action" variant={primary} color="main" state={signingIn ? 'progress' : undefined} onClick={signIn} startIcon={<Icon name="shield" size={18} />}>
                   {signingIn ? 'Открываем SSO…' : 'Войти через SSO'}
                 </Button>
                 <Button className="login-action" variant="text" disabled={signingIn} startIcon={<Icon name="edit" size={18} />} onClick={() => localCount ? setChange(true) : clearServer()}>Изменить сервер</Button>
@@ -156,7 +158,7 @@ export default function LoginPage() {
                   readOnly={checking} value={address} onChange={event => { setAddress(event.target.value); setError(''); }} />)}
               />
               <Stack gap="300" role="group" aria-label="Действия подключения">
-                <Button className="login-action" type="submit" variant="primary" color="accent" disabled={!checking && !address.trim()} state={checking ? 'progress' : undefined}>
+                <Button className="login-action" type="submit" variant={primary} color="main" disabled={!checking && !address.trim()} state={checking ? 'progress' : undefined}>
                   {checking ? 'Проверяем сервер…' : 'Продолжить'}
                 </Button>
                 <ServerAddressHelp />

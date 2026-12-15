@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import workletUrl from './recorder-worklet.js?url';
 import { appendLocalAudio, audioLockName, captureSampleRate, localAudioDuration } from './local-audio.ts';
-import { microphoneError, requestMicrophone, stopMicrophone } from './microphone.ts';
+import { microphoneError, microphoneName, requestMicrophone, stopMicrophone } from './microphone.ts';
 
 export type CapturedBlock = { pcm: ArrayBuffer; start: number };
 type AudioSubscriber = { append: (block: CapturedBlock) => void; finish: () => void };
@@ -40,12 +40,15 @@ type Capture = {
   phase: 'starting' | 'recording' | 'saving' | 'paused';
   analyser?: AnalyserNode;
   audio?: RecorderAudio;
+  microphoneLabel?: string;
   error?: string;
 };
 type Session = {
   id: string;
   context?: AudioContext;
   stream?: MediaStream;
+  source?: MediaStreamAudioSourceNode;
+  analyser?: AnalyserNode;
   node?: AudioWorkletNode;
   audio?: ReturnType<typeof captureAudio>;
   writes: Promise<void>;
@@ -57,6 +60,7 @@ type Session = {
 };
 
 function release(session: Session) {
+  session.source?.disconnect();
   session.node?.port.close();
   session.node?.disconnect();
   stopMicrophone(session.stream);
@@ -66,7 +70,10 @@ function release(session: Session) {
   session.flush?.();
 }
 
-export function useRecorderCapture(onSaved: (id: string, seconds: number) => void, setPaused: (id: string, paused: boolean) => void) {
+export function useRecorderCapture(
+  onSaved: (id: string, seconds: number) => void,
+  setRecordingState: (id: string, paused: boolean, microphoneLabel?: string) => void,
+) {
   const active = useRef<Session | null>(null);
   const [capture, setCapture] = useState<Capture>();
 
@@ -80,7 +87,7 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
       const id = active.current?.id;
       cleanup();
       if (id) {
-        setPaused(id, true);
+        setRecordingState(id, true);
         setCapture({ id, phase: 'paused' });
       }
     };
@@ -88,18 +95,31 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
     return () => { window.removeEventListener('pagehide', hide); cleanup(); };
   }, []);
 
-  async function start(id: string) {
+  function watchMicrophone(session: Session, stream: MediaStream) {
+    const track = stream.getAudioTracks()[0];
+    track?.addEventListener('ended', () => {
+      if (active.current !== session || session.stream !== stream || session.stopping) return;
+      void stop(session.id, 'Микрофон отключился. Подключите его и продолжите запись.')
+        .then(seconds => { onSaved(session.id, seconds); setRecordingState(session.id, true); })
+        .catch(() => undefined);
+    }, { once: true });
+    return microphoneName(track?.label);
+  }
+
+  async function start(id: string, deviceId?: string) {
     if (active.current) return;
     const session: Session = { id, writes: Promise.resolve(), seconds: 0, failed: false };
     active.current = session;
     setCapture({ id, phase: 'starting' });
     const isCurrent = () => active.current === session;
     const fail = (error: string) => {
-      if (!isCurrent()) return;
+      // closeSession releases the mic before awaiting the last IndexedDB commit.
+      // A late rejection must still fail that session and skip its queued writes.
       session.failed = true;
+      if (!isCurrent()) return;
       active.current = null;
       release(session);
-      setPaused(id, true);
+      setRecordingState(id, true);
       setCapture({ id, phase: 'paused', error });
     };
 
@@ -132,7 +152,7 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
       }
       if (!isCurrent()) return;
       onSaved(id, session.seconds);
-      const stream = await requestMicrophone();
+      const stream = await requestMicrophone(deviceId);
       if (!isCurrent()) { stopMicrophone(stream); return; }
       session.stream = stream;
       await context.audioWorklet.addModule(workletUrl);
@@ -155,24 +175,50 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
         audio.append(pcm);
       };
       node.onprocessorerror = () => fail('Не удалось записать звук. Попробуйте продолжить.');
-      for (const track of stream.getAudioTracks()) {
-        track.addEventListener('ended', () => {
-          void stop(id, 'Микрофон отключился. Подключите его и продолжите запись.')
-            .then(seconds => { onSaved(id, seconds); setPaused(id, true); })
-            .catch(error => fail(error instanceof Error ? error.message : 'Не удалось сохранить звук.'));
-        }, { once: true });
-      }
       const source = context.createMediaStreamSource(stream);
       source.connect(node);
       const analyser = context.createAnalyser();
       analyser.fftSize = 1024;
       source.connect(analyser);
+      session.source = source;
+      session.analyser = analyser;
       node.connect(context.destination);
-      setPaused(id, false);
-      setCapture({ id, phase: 'recording', analyser, audio });
+      const microphoneLabel = watchMicrophone(session, stream);
+      setRecordingState(id, false, microphoneLabel);
+      setCapture({ id, phase: 'recording', analyser, audio, microphoneLabel });
     } catch (error) {
       fail(microphoneError(error));
     }
+  }
+
+  async function switchMicrophone(id: string, deviceId?: string) {
+    const session = active.current;
+    if (session?.id !== id || !session.source || !session.context || !session.node || !session.analyser || session.stopping) return;
+    let stream: MediaStream | undefined;
+    let source: MediaStreamAudioSourceNode | undefined;
+    try {
+      stream = await requestMicrophone(deviceId);
+      if (active.current !== session || session.stopping) {
+        stopMicrophone(stream);
+        return;
+      }
+      source = session.context.createMediaStreamSource(stream);
+      source.connect(session.node);
+      source.connect(session.analyser);
+    } catch (error) {
+      source?.disconnect();
+      stopMicrophone(stream);
+      if (active.current !== session || session.stopping) return;
+      throw new Error(microphoneError(error));
+    }
+    const previous = session.stream;
+    session.source.disconnect();
+    session.source = source;
+    session.stream = stream;
+    const microphoneLabel = watchMicrophone(session, stream);
+    stopMicrophone(previous);
+    setCapture(current => current?.id === id ? { ...current, microphoneLabel } : current);
+    return { microphoneLabel };
   }
 
   async function closeSession(session: Session) {
@@ -188,7 +234,13 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
       release(session);
     }
     await session.writes;
-    if (session.failed || !flushed) throw new Error('Не удалось сохранить последнюю часть записи. Сохранённый фрагмент доступен.');
+    if (session.failed || !flushed) {
+      // Earlier writes may have committed after the microphone was released.
+      onSaved(session.id, session.seconds);
+      throw new Error(session.seconds > 0
+        ? 'Не удалось сохранить последнюю часть записи. Можно продолжить запись или завершить её с сохранённой частью.'
+        : 'Не удалось сохранить звук. Включите микрофон и попробуйте ещё раз.');
+    }
   }
 
   async function stop(id: string, warning?: string) {
@@ -197,7 +249,7 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
       session.stopping ??= closeSession(session);
       try { await session.stopping; }
       catch (error) {
-        setPaused(id, true);
+        setRecordingState(id, true);
         setCapture({ id, phase: 'paused', error: error instanceof Error ? error.message : 'Не удалось сохранить звук.' });
         throw error;
       }
@@ -207,5 +259,5 @@ export function useRecorderCapture(onSaved: (id: string, seconds: number) => voi
     return localAudioDuration(id).catch(() => { throw new Error('Не удалось открыть сохранённое аудио.'); });
   }
 
-  return { capture, start, stop };
+  return { capture, start, stop, switchMicrophone };
 }

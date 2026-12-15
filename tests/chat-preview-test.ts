@@ -1,4 +1,4 @@
-import { test as base, type BrowserContext } from '@playwright/test';
+import { test as base, type BrowserContext } from './acceptance-test.ts';
 
 export const assistantPreviewOrigin = 'http://127.0.0.1:4192';
 export const assistantBuiltPreview = 'http://127.0.0.1:4521';

@@ -12,6 +12,7 @@ import { areaAvailable, areaName, canRead, dateLabel, dialogMatchesSearch, dialo
 import { useNav } from './navigation.tsx';
 import { useStore } from './store.tsx';
 import { liveModel } from './assistantApi.ts';
+import { assistantPreviewUrl } from './assistantConnection.ts';
 import { useAssistantDictation } from './useAssistantDictation.ts';
 import { Button, Confirm, Empty, Field, Icon, IconButton, Markdown, Menu, MenuItem, Modal, SecondaryPane, Select } from './ui.tsx';
 import type { AssistantDialog, AssistantSkill, Recording, Scope, Snapshot, Turn } from './types.ts';
@@ -190,7 +191,8 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   const pinnedRecordId = dialog?.scope.mode === 'explicit' && dialog.scope.recordIds.length === 1 ? dialog.scope.recordIds[0] : undefined;
   const pinnedRecord = state.records.find(record => record.id === pinnedRecordId && canRead(state, record) && isMaterialSource(record));
   const liveReplies = assistantApiEnabled && Boolean(dialog);
-  const modelName = liveReplies ? liveModel : demoModelName;
+  const previewUrl = assistantApi.status === 'local' ? assistantPreviewUrl() : undefined;
+  const modelName = liveReplies ? liveModel : previewUrl ? 'Демо-режим' : demoModelName;
   const menuDialogs = dialog && !dialogs.some(d => d.id === dialog.id) ? [dialog, ...dialogs] : dialogs;
   const startContextDialog = () => startDialog(origin ? {mode:'auto',areaId:origin.areaId!,folderId:origin.kind==='folder'?origin.folderId:undefined,recordIds:[]} : undefined);
   const sourceMismatch = Boolean(origin && dialog && (dialog.scope.areaId!==origin.areaId || origin.kind==='folder' && dialog.scope.folderId!==origin.folderId));
@@ -256,7 +258,10 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
   };
 
   const offline = state.settings.network === 'offline'; const pendingTurn = dialog?.turns.find(t => t.status === 'pending'); const invalid = dialog ? sourceError(state, dialog.scope) : null;
-  const liveVoice = useAssistantDictation(dialog?.id, assistantApi.connection, !offline && !pendingTurn && state.authenticated, insertTranscript);
+  const liveVoice = useAssistantDictation(dialog?.id, assistantApi.connection, !offline && !pendingTurn && state.authenticated, insertTranscript, () => {
+    notify('Не удалось разобрать речь. Повторите диктовку.');
+    requestAnimationFrame(() => composer.current?.focus({ preventScroll: true }));
+  });
   const dictation = assistantApiEnabled ? liveVoice.dictation?.phase : demoDictation;
   const pendingId = pendingTurn?.id;
   const pendingAnswer = pendingTurn?.answer;
@@ -506,6 +511,10 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
                   <PromptComposerParameterLabel>{modelName}</PromptComposerParameterLabel>
                 </VButton>}>
                   <MenuItem checked onSelect={() => undefined}>{modelName}</MenuItem>
+                  {previewUrl && <MenuItem onSelect={() => window.open(previewUrl, '_blank', 'noopener,noreferrer')}>
+                    Открыть ИИ в новой вкладке
+                  </MenuItem>}
+                  {assistantApi.status === 'unavailable' && <MenuItem onSelect={assistantApi.retry}>Повторить подключение</MenuItem>}
                 </Menu>
               </>}
               trailingActions={atDraftLimit && <Text as="span" token="desktop/caption/regular/400" id={draftCounterId}>
@@ -535,7 +544,7 @@ export default function Assistant({ id, embeddedRecordId }: { id?: string; embed
       </PanelHeader>
       {origin && <p className="assistant-origin-notice vini-text-desktop-caption-regular-400">Диалоги с источниками в этой области. Те же диалоги доступны в общей истории Ассистента.</p>}<div className="assistant-index-list">{matchingDialogs.map(d => {
         const last = d.turns.at(-1); const preview = last ? (last.status === 'ready' && turnAccessible(state,last) ? last.answer : last.question) : '';
-        return <div className="assistant-index-row" key={d.id}><Item render={<button type="button"/>} className="assistant-index-open" onClick={() => openDialog(d.id)} aria-label={`Открыть диалог: ${dialogTitle(d)}`}><span className="assistant-index-icon"><Icon name="chat" size={24}/></span><ItemContent><ItemTitle>{dialogTitle(d)}</ItemTitle>{preview && <ItemDescription>{preview.replace(/[#*]/g,'')}</ItemDescription>}<small className="vini-text-desktop-caption-regular-400"><time dateTime={new Date(d.updatedAt).toISOString()}>{dayLabel(d.updatedAt)}</time> · {scopeLabel(state,d.scope)}{d.draft.trim() ? ' · Черновик' : ''}</small></ItemContent></Item><div className="assistant-index-actions"><DialogActions dialog={d} active={false}/></div></div>;
+        return <div className="assistant-index-row" key={d.id}><Item render={<button type="button"/>} className="assistant-index-open" onClick={() => openDialog(d.id)} aria-label={`Открыть диалог: ${dialogTitle(d)}`}><ItemMedia variant="icon"><Icon name="chat"/></ItemMedia><ItemContent><ItemTitle>{dialogTitle(d)}</ItemTitle>{preview && <ItemDescription><span className="assistant-index-preview">{preview.replace(/[#*]/g,'')}</span></ItemDescription>}<small className="assistant-index-meta vini-text-desktop-caption-regular-400"><time dateTime={new Date(d.updatedAt).toISOString()}>{dayLabel(d.updatedAt)}</time> · {scopeLabel(state,d.scope)}{d.draft.trim() ? ' · Черновик' : ''}</small></ItemContent></Item><div className="assistant-index-actions"><DialogActions dialog={d} active={false}/></div></div>;
       })}{!dialogs.length && <Empty icon="chat" title="Пока нет диалогов" description="Начните разговор по вашим записям."/>}{Boolean(dialogs.length) && !matchingDialogs.length && <Empty icon="search" title="Диалоги не найдены" description="Измените поисковый запрос."/>}</div>
     </section>}
     <Chat hidden={!embedded && !id} className="conversation-panel" data-chat-state={dialog && (turnCount ? 'active' : 'opening')}

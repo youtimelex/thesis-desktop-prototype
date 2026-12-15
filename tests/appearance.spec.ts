@@ -17,9 +17,9 @@ for(const theme of ['light','dark']) for(const [colorway,label] of [['blue','VIN
  await page.screenshot({path:`qa/transcript-${theme}-${colorway}.png`});expect(errors).toEqual([]);
  });
 }
-test('field semantics, draft input and persistence',async({page})=>{
+test('field semantics, draft input and persistence',async({page},testInfo)=>{
  await page.goto('/');await page.getByRole('button',{name:'Записать',exact:true}).click();
  const title=page.getByRole('textbox',{name:'Название записи',exact:true});await title.fill('Проверка VINi');await expect(title).toHaveValue('Проверка VINi');
  const id=await title.getAttribute('id');expect(id).toBeTruthy();await expect(page.locator('label').filter({hasText:'Название записи'})).toHaveAttribute('for',id!);
- await expect(page.getByRole('button',{name:'Пауза',exact:true})).toBeVisible();await page.screenshot({path:'qa/recorder-fields.png'});
+ await expect(page.getByTestId('finish-recording')).toBeVisible();await page.screenshot({path:testInfo.outputPath('recorder-fields.png')});
 });

@@ -17,7 +17,7 @@ import './focus-shell.css';
 
 const Assistant = lazy(() => import('./Assistant.tsx'));
 const RecordPage = lazy(() => import('./RecordPage.tsx'));
-const MeetingPage = lazy(() => import('./creation.tsx').then(m => ({ default: m.MeetingPage })));
+const MeetingPage = lazy(() => import('./MeetingPage.tsx'));
 const RecorderPage = lazy(() => import('./creation.tsx').then(m => ({ default: m.RecorderPage })));
 const FoldersPage = lazy(() => import('./Pages.tsx').then(m => ({ default: m.FoldersPage })));
 const LoginPage = lazy(() => import('./LoginPage.tsx'));
@@ -74,13 +74,14 @@ const DesktopApp = memo(function DesktopApp({ playbackRecordId, isPlaying }: { p
   useEffect(()=>{const query=window.matchMedia('(max-width:1150px)');const sync=()=>setMobile(query.matches);query.addEventListener('change',sync);return()=>query.removeEventListener('change',sync);},[]);
   const shell = useRef<HTMLDivElement>(null);
   const [layoutSize, setLayoutSize] = useState(initialLayoutSize); const [preferredListWidth, setPreferredListWidth] = useState(readListWidth);
+  const needsDetailSize = route.page === 'record' || route.page === 'meeting';
   useEffect(() => {
-    const element = shell.current; if (!state.authenticated || !element) return;
+    const element = shell.current; if (!state.authenticated || !needsDetailSize || !element) return;
     const measure = () => { const next = { available: element.clientWidth, viewport: window.innerWidth }; setLayoutSize(current => current.available === next.available && current.viewport === next.viewport ? current : next); };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(element); window.addEventListener('resize', measure); measure();
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
-  }, [state.authenticated]);
+  }, [state.authenticated, needsDetailSize]);
   // Three useful columns need room for the list, properties and reading area.
   // On crossing the narrow threshold, dismiss the list but retain properties.
   const previousAvailable = useRef(layoutSize.available);
@@ -104,7 +105,7 @@ const DesktopApp = memo(function DesktopApp({ playbackRecordId, isPlaying }: { p
     };
     window.addEventListener('keydown', handler); return () => window.removeEventListener('keydown', handler);
   }, [route, openSearch, state.authenticated]);
-  if (!state.authenticated) return <><Suspense fallback={<PageLoading />}><LoginPage /></Suspense>{storageError && <div className="storage-alert"><Alert variant="destructive"><AlertDescription>Хранилище браузера недоступно. Изменения сохранятся только до закрытия страницы.</AlertDescription></Alert></div>}</>;
+  if (!state.authenticated) return <><Suspense fallback={<PageLoading />}><LoginPage /></Suspense>{storageError && <div className="storage-alert"><Alert variant="destructive"><AlertDescription>{storageError}</AlertDescription></Alert></div>}</>;
   // Keep the detail usable on desktop; at smaller sizes share the available space.
   const minimumDetailWidth = Math.min(500, Math.floor(layoutSize.available * .6));
   const maxListWidth = Math.max(0, Math.min(560, layoutSize.available - minimumDetailWidth));
@@ -161,15 +162,15 @@ const DesktopApp = memo(function DesktopApp({ playbackRecordId, isPlaying }: { p
   const settings=route.page==='settings';
   const workspace=<div className="workspace-main" role="region" aria-label="Рабочая область"><div key={activeTabId} className={`screen-area${dock ? ' has-player' : ''}`}><Suspense fallback={<PageLoading />}>{content}</Suspense></div></div>;
   const routeLabel=({home:'Главная',library:'Записи',search:'Поиск',record:'Запись',assistant:'Ассистент',recorder:'Диктофон',meeting:'Совещание',workspaces:'Пространства',members:'Участники',folders:'Папки',settings:'Настройки'} as const)[route.page];
-  return <SidebarProvider className={`desktop-app granola-navigation dashboard-shell${settings?' settings-shell':''}${focused?' meeting-focus':''}${listDetail?` list-detail-app linear-navigation mode-${mode}`:''}${dock?' has-player':''}`} mobile={mobile} openMobile={mobileOpen} onOpenMobileChange={setMobileOpen} keyboardShortcut={false} toggleLabel="Переключить навигацию" mobileTitle="Навигация" mobileDescription="Разделы приложения и пространства" style={{'--records-width':`${listWidth}px`} as CSSProperties}>
+  return <SidebarProvider className={`desktop-app granola-navigation dashboard-shell${settings?' settings-shell':''}${route.page === 'recorder'?' recorder-shell':''}${focused?' meeting-focus':''}${listDetail?` list-detail-app linear-navigation mode-${mode}`:''}${dock?' has-player':''}`} mobile={mobile} openMobile={mobileOpen} onOpenMobileChange={setMobileOpen} keyboardShortcut={false} toggleLabel="Переключить навигацию" mobileTitle="Навигация" mobileDescription="Разделы приложения и пространства" style={{'--records-width':`${listWidth}px`} as CSSProperties}>
     <UnifiedWindowToolbar focused={focused} listOpen={listOpen} listButton={listButton} onToggleList={() => setListOpen(value => !value)} onBack={closeDetail} showList={canShowFocusRecordList(state, route, assistantSource, target, reliableFocusList, homeFocusList)} />
     {!focused && <WindowNavigation />}
     <SidebarInset className="desktop-main content-shell dashboard-workspace" ref={shell} aria-label="Содержимое приложения">
       
       {workspace}
-      {dock&&<PlayerDock record={dock} mini={!currentRecord}/>}
+      {dock && dock.status !== 'demo-import' && <PlayerDock record={dock} mini={!currentRecord}/>}
     </SidebarInset>
-    {storageError&&<div className="storage-alert"><Alert variant="destructive"><Icon alert name="warning"/><AlertDescription>Не удалось сохранить изменения. Не закрывайте страницу: хранилище браузера недоступно.</AlertDescription></Alert></div>}
+    {storageError&&<div className="storage-alert"><Alert variant="destructive"><Icon alert name="warning"/><AlertDescription>{storageError}</AlertDescription></Alert></div>}
   </SidebarProvider>;
 });
 

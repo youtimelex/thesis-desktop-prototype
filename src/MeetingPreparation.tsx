@@ -5,8 +5,8 @@ import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@vini-ds/ui';
 import { generateMeetingBrief, type MeetingBrief } from './assistantApi.ts';
-import { preparationSources } from './assistantContext.ts';
-import { dateLabel, scopeRecords, sourceSnapshot } from './model.ts';
+import { demoMeetingSources, canRequestDemoBrief, sampleMeetingBrief } from './demoPreparation.ts';
+import { dateLabel } from './model.ts';
 import { useNav } from './navigation.tsx';
 import { useStore } from './store.tsx';
 import { Icon } from './ui.tsx';
@@ -24,20 +24,12 @@ function countLabel(count: number, one: string, few: string, many: string) {
 
 export function MeetingPreparation({ meetingTitle, startsAt, areaId }: Props) {
   const { go } = useNav();
-  const { state, preparationCache, expandedPreparation } = useStore();
-  const sources = useMemo(() => {
-    if (!state.authenticated) return [];
-    const cutoff = Math.min(Date.now(), Date.parse(startsAt));
-    const records = scopeRecords(state, { mode: 'auto', areaId, recordIds: [] })
-      .filter(record => Date.parse(record.createdAt) < cutoff)
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-    const candidates = records.flatMap(record => {
-      const snapshot = sourceSnapshot(record);
-      return snapshot && !snapshot.notice ? [{ ...snapshot, createdAt: record.createdAt }] : [];
-    });
-    return preparationSources(candidates, meetingTitle);
-  }, [state, areaId, meetingTitle, startsAt]);
-  const body = useMemo(() => JSON.stringify({ meetingTitle, startsAt, sources }), [meetingTitle, startsAt, sources]);
+  const { state, preparationCache, expandedPreparation, assistantApi } = useStore();
+  const localPreview = canRequestDemoBrief(location);
+  const checking = localPreview && assistantApi.status === 'checking';
+  const requestBrief = localPreview && assistantApi.status === 'connected';
+  const sources = useMemo(() => demoMeetingSources(state, areaId, meetingTitle, startsAt), [state, areaId, meetingTitle, startsAt]);
+  const body = useMemo(() => requestBrief ? JSON.stringify({ meetingTitle, startsAt, sources }) : '', [requestBrief, meetingTitle, startsAt, sources]);
   const meetingKey = JSON.stringify([state.server?.address, areaId, meetingTitle, startsAt]);
   const key = meetingKey + body;
   const online = state.settings.network !== 'offline';
@@ -52,10 +44,10 @@ export function MeetingPreparation({ meetingTitle, startsAt, areaId }: Props) {
   };
   const cached = preparationCache.current?.key === key ? preparationCache.current.brief : undefined;
   const current = result?.key === key ? result : undefined;
-  const brief = cached ?? current?.brief;
+  const brief = checking ? undefined : requestBrief ? cached ?? current?.brief : sampleMeetingBrief(sources);
 
   useEffect(() => {
-    if (!sources.length || !online || preparationCache.current?.key === key) return;
+    if (!requestBrief || !sources.length || !online || preparationCache.current?.key === key) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
@@ -69,7 +61,7 @@ export function MeetingPreparation({ meetingTitle, startsAt, areaId }: Props) {
       }
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [key, body, sources.length, online, preparationCache, attempt]);
+  }, [requestBrief, key, body, sources.length, online, preparationCache, attempt]);
 
   const groups = [
     { title: 'Решения', points: brief?.decisions ?? [] },
@@ -113,8 +105,7 @@ export function MeetingPreparation({ meetingTitle, startsAt, areaId }: Props) {
     {hasDetails ? <h3 className="home-preparation-heading">
       <CollapsibleTrigger
         render={<Item variant={expanded ? 'default' : 'outline'} render={<button type="button" />} />}
-        aria-labelledby="preparation-heading"
-        aria-describedby="preparation-description">
+        aria-labelledby="preparation-heading preparation-description">
         {row}
         <ItemActions><Icon name={expanded ? 'up' : 'down'} /></ItemActions>
       </CollapsibleTrigger>

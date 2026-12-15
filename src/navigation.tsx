@@ -112,12 +112,17 @@ type Navigation = {
   recorder: {
     capture: ReturnType<typeof useRecorderCapture>['capture'];
     busy: boolean;
+    switchingMicrophone: boolean;
+    canTranscribe: boolean;
     error: string;
+    selectMicrophone: (draft: Draft, deviceId?: string, label?: string) => void;
     toggle: (draft: Draft) => void;
     restart: (draft: Draft) => void;
     finish: (draft: Draft) => void;
   };
 };
+type RecorderTask = 'saving' | 'switching-microphone';
+
 const Context = createContext<Navigation | null>(null);
 export function useNav() { const value = useContext(Context); if (!value) throw new Error('Navigation is missing'); return value; }
 
@@ -193,11 +198,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state); stateRef.current = state;
   const recorderCapture = useRecorderCapture(
     (id, seconds) => dispatch({ type: 'update-draft', id, patch: { seconds } }),
-    (id, paused) => dispatch({ type: 'update-draft', id, patch: { paused } }),
+    (id, paused, microphoneLabel) => dispatch({ type: 'update-draft', id, patch: { paused, ...(microphoneLabel ? { microphoneLabel } : {}) } }),
   );
   const draftAction = useRef(false);
-  const [recorderBusy, setRecorderBusy] = useState(false);
-  const [recorderIssue, setRecorderIssue] = useState<{ id: string; message: string }>();
+  const [recorderTask, setRecorderTask] = useState<RecorderTask>();
+  const recorderBusy = recorderTask !== undefined;
+  const [recorderIssue, setRecorderIssue] = useState<{ id: string; message: string; task: RecorderTask }>();
   const recordViews = useRef(new Map<string, RecordView>());
   const [pendingCloseTab, setPendingCloseTab] = useState<string | null>(null);
   const [closeEditError, setCloseEditError] = useState('');
@@ -521,18 +527,20 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   };
 
   const capture = recorderCapture.capture?.id === exitingDraft?.id ? recorderCapture.capture : undefined;
-  const recorderError = recorderIssue?.id === exitingDraft?.id ? recorderIssue?.message ?? '' : capture?.error ?? '';
-  async function changeDraft(draft: Draft, change: () => void | Promise<void>) {
+  const currentRecorderIssue = recorderIssue?.id === exitingDraft?.id ? recorderIssue : undefined;
+  const recorderError = currentRecorderIssue?.message ?? capture?.error ?? '';
+  const canTranscribe = recorderTask !== 'saving' && !capture?.error && currentRecorderIssue?.task !== 'saving';
+  async function changeDraft(draft: Draft, change: () => void | Promise<void>, task: RecorderTask = 'saving') {
     if (draftAction.current) return;
     draftAction.current = true;
-    setRecorderBusy(true);
+    setRecorderTask(task);
     setRecorderIssue(undefined);
     try { await change(); }
     catch (error) {
-      setRecorderIssue({ id: draft.id, message: error instanceof Error ? error.message : 'Не удалось сохранить запись.' });
+      setRecorderIssue({ id: draft.id, message: error instanceof Error ? error.message : 'Не удалось сохранить запись.', task });
     } finally {
       draftAction.current = false;
-      setRecorderBusy(false);
+      setRecorderTask(undefined);
     }
   }
   const pauseDraft = async (draft: Draft) => {
@@ -545,8 +553,19 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   };
   const toggleDraft = (draft: Draft) => {
     if (!draft.capture) { dispatch({ type: 'update-draft', id: draft.id, patch: { paused: !draft.paused } }); return; }
-    if (draft.paused) { setRecorderIssue(undefined); void recorderCapture.start(draft.id); return; }
+    if (draft.paused) { setRecorderIssue(undefined); void recorderCapture.start(draft.id, draft.microphoneId); return; }
     void changeDraft(draft, async () => { await pauseDraft(draft); });
+  };
+  const selectMicrophone = (draft: Draft, deviceId?: string, microphoneLabel?: string) => {
+    if (!draft.capture || draft.microphoneId === deviceId) return;
+    void changeDraft(draft, async () => {
+      if (!draft.paused) {
+        const switched = await recorderCapture.switchMicrophone(draft.id, deviceId);
+        if (!switched) return;
+        microphoneLabel = switched.microphoneLabel ?? microphoneLabel;
+      }
+      dispatch({ type: 'update-draft', id: draft.id, patch: { microphoneId: deviceId, microphoneLabel } });
+    }, 'switching-microphone');
   };
   const restartDraft = (draft: Draft) => {
     if (!draft.capture) { dispatch({ type: 'update-draft', id: draft.id, patch: { paused: false, seconds: 0 } }); return; }
@@ -555,7 +574,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       await deleteLocalAudio(draft.id).catch(() => { throw new Error('Не удалось очистить предыдущий фрагмент. Попробуйте ещё раз.'); });
       audioCheckpoints.get(draft.id)?.controller.abort();
       dispatch({ type: 'update-draft', id: draft.id, patch: { seconds: 0, liveTranscript: undefined } });
-      void recorderCapture.start(draft.id);
+      void recorderCapture.start(draft.id, draft.microphoneId);
     });
   };
   const finishDraft = (draft: Draft, leaving = false) => {
@@ -563,20 +582,22 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     void changeDraft(draft, async () => {
       const seconds = draft.capture ? await pauseDraft(draft) : undefined;
       if (seconds !== undefined && !seconds) throw new Error('Включите микрофон и запишите звук.');
+      const service = draft.capture ? await assistantApi.resolve() : undefined;
+      const audioOnly = service?.status === 'local' || service?.status === 'disabled';
       const current = stateRef.current.drafts.find(item => item.id === draft.id);
       if (!current || !draftDestinationAvailable(stateRef.current, current)) throw new Error('Выберите доступное место для записи.');
       const recordId = crypto.randomUUID();
       const tabAction = leaving ? pendingTabAction.current : null;
       const checkpoint = audioCheckpoints.get(draft.id);
-      if (checkpoint) checkpoint.handedOff = true;
+      if (checkpoint && !audioOnly) checkpoint.handedOff = true;
       dispatch({
         type: 'finish-draft', id: draft.id, recordId, now: Date.now(), audioSeconds: seconds,
-        compactAudio: assistantApi.connection?.recorderPartSeconds === compactPartSeconds ? true : undefined,
+        audioOnly, compactAudio: service?.connection?.recorderPartSeconds === compactPartSeconds ? true : undefined,
       });
       if (leaving) closeExit();
       go({ page: 'record', id: recordId, section: 'summary' }, true);
       tabAction?.();
-      notify(draft.capture ? 'Аудиозапись сохранена, готовим материалы' : 'Запись добавлена');
+      notify(audioOnly ? 'Аудиозапись сохранена в браузере' : draft.capture ? 'Аудиозапись сохранена, готовим материалы' : 'Запись добавлена');
     });
   };
   useEffect(() => {
@@ -606,7 +627,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     dialogView: id => dialogViews.current.get(sessionKey(id, renderTabId)),
     saveDialogView: (id, patch) => { const key = sessionKey(id, renderTabId); dialogViews.current.set(key, { ...(dialogViews.current.get(key) ?? { scrollTop: 0 }), ...patch }); },
     startRecording, startDialog, openDialog,
-    recorder: { capture, busy: recorderBusy, error: recorderError, toggle: toggleDraft, restart: restartDraft, finish: finishDraft },
+    recorder: { capture, busy: recorderBusy, switchingMicrophone: recorderTask === 'switching-microphone', canTranscribe, error: recorderError,
+      selectMicrophone, toggle: toggleDraft, restart: restartDraft, finish: finishDraft },
   };
   return <Context.Provider value={value}>
     {children}

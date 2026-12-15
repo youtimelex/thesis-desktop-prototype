@@ -115,7 +115,7 @@ export function initialState(): AppState {
     { id: 'dialog-pilot', title: 'Как подготовиться к пилоту?', draft: '', server: SERVER, owner: OWNER, scope: { mode: 'auto', areaId: 'pilot', recordIds: [] }, createdAt: Date.parse('2026-08-25T14:00:00Z'), updatedAt: Date.parse('2026-08-25T14:00:00Z'), turns: [
       { id: 'turn-pilot', question: 'Как подготовиться к пилоту?', status: 'ready', snapshots: [{ recordId: 'supplier-deadline', title: 'Уточнение сроков поставки', text: contractorSummary, revision: 1, material: 'summary' }], usedRecordIds: ['supplier-deadline'], answer: 'В обсуждении зафиксировали следующие шаги:\n\n1. Дождаться тестового комплекта оборудования **до 4 сентября**.\n2. Проверить совместимость с сервером VINTEO перед приёмкой.\n3. Подготовить список проверок к пятнице.\n\nДата промышленного запуска пока не согласована — её определят после пилота.', dueAt: 0 },
     ] },
-    { id: 'dialog-draft', title: 'Новый диалог', draft: 'Какие вопросы остались открытыми?', server: SERVER, owner: OWNER, scope: { mode: 'auto', areaId: 'all', recordIds: [] }, createdAt: Date.parse('2026-08-24T12:00:00Z'), updatedAt: Date.parse('2026-08-24T12:00:00Z'), turns: [] },
+    { id: 'dialog-draft', title: 'Новый диалог', draft: '', server: SERVER, owner: OWNER, scope: { mode: 'auto', areaId: 'all', recordIds: [] }, createdAt: Date.parse('2026-08-24T12:00:00Z'), updatedAt: Date.parse('2026-08-24T12:00:00Z'), turns: [] },
   ];
   return { version: 1, records, dialogs, drafts: [{ id: 'draft-first', title: 'Запись 26.08.2026, 20:47', seconds: 137, paused: true, createdAt: '2026-08-26T17:47:00Z', areaId: 'personal', server: SERVER }], folders: [
     { id: 'project-planning', name: 'Планирование', areaId: 'project', server: SERVER },

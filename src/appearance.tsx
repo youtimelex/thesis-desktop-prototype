@@ -97,3 +97,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 }
 
 export const useAppearance = () => useContext(Context);
+
+// VINi alpha.25 can generate a tinted primary fill with insufficient
+// contrast against white text. Secondary uses Main's foreground instead.
+export function usePrimaryActionVariant() {
+  const { colorway, presetBrandMain, customBrandMain } = useAppearance();
+  const tinted = colorway === 'custom' ? customBrandMain : presetBrandMain;
+  return tinted ? 'secondary' : 'primary';
+}

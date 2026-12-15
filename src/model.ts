@@ -74,6 +74,7 @@ export function versionNotice(record: Recording, material: 'summary' | 'transcri
   return affected ? record.status === 'processing-error' ? 'Предыдущая версия · обновление не завершено' : 'Предыдущая версия · обновляется' : undefined;
 }
 export function statusPresentation(record: Recording, settings: Settings) {
+  if (record.status === 'demo-import') return { label: 'Демо · только сведения о файле', tone: 'neutral', percent: undefined };
   if (record.audioId && record.status === 'local') return { label: 'В этом браузере', tone: 'neutral', percent: undefined };
   if (record.audioId && record.status === 'processing' && waitingReason(settings)) {
     return { label: waitingReason(settings) === 'wifi' ? 'Ожидает Wi-Fi' : 'Ожидает подключения', tone: 'warning', percent: undefined };
@@ -121,6 +122,11 @@ export function materialPresentation(record: Recording, material: Material, sett
     return { available, label: readyLabel, title: '', description: '', tone: 'neutral', retry: false, pending: false };
   }
 
+  if (record.status === 'demo-import') return {
+    available: false, label: 'Демо', title: 'Демонстрация импорта',
+    description: 'В библиотеку добавлены только сведения о файле. Сам файл не сохранён и не отправлен на распознавание.',
+    tone: 'neutral', retry: false, pending: false,
+  };
   if (record.noSpeech && record.status === 'ready' && !record.operation) return {
     available, label: isSummary ? 'Нет текста для резюме' : 'Речь не обнаружена', title: 'Речь не обнаружена',
     description: 'Обработка завершена. Исходную запись можно прослушать.', tone: 'neutral', retry: false, pending: false,
@@ -342,10 +348,10 @@ export function advanceRecord(record: Recording, settings: Settings, now: number
   const summary = isStale(record) || !record.summary.trim() ? `## Итоги записи\n\n${record.transcript.map(s => `- ${s.text.trim()}`).join('\n\n')}` : record.summary;
   return { ...record, status: 'ready', summary, summaryRevision: record.transcriptRevision, processing: undefined, operation: undefined, materials: { transcript: true, summary: true }, updatedAt: new Date(now).toISOString() };
 }
-export function recordFromDraft(draft: Draft, id: string, state: AppState, now: number, compactAudio?: true): Recording {
+export function recordFromDraft(draft: Draft, id: string, state: AppState, now: number, compactAudio?: true, audioOnly = false): Recording {
   const live = draft.capture && draft.liveTranscript && draft.liveTranscript.seconds <= draft.seconds + 0.00001
     ? draft.liveTranscript : undefined;
-  const storage = draft.capture
+  const storage = draft.capture && audioOnly ? { audioId: draft.id, status: 'local' as const } : draft.capture
     ? { audioId: draft.id, status: 'processing' as const, processing: { phase: 'transcription' as const, progress: 0, ticks: 0, audioStart: live?.seconds, compactAudio } }
     : { status: waitingReason(state.settings) ? 'local' as const : 'uploading' as const, uploadProgress: 0, uploadRequested: true };
   return {
@@ -573,7 +579,7 @@ export type Action =
   | { type: 'create-draft'; draft: Draft }
   | { type: 'update-draft'; id: string; patch: Partial<Omit<Draft, 'id' | 'createdAt'>> }
   | { type: 'delete-draft'; id: string }
-  | { type: 'finish-draft'; id: string; recordId: string; now: number; audioSeconds?: number; compactAudio?: true }
+  | { type: 'finish-draft'; id: string; recordId: string; now: number; audioSeconds?: number; compactAudio?: true; audioOnly?: boolean }
   | { type: 'import'; record: Recording }
   | { type: 'connect-meeting'; meeting: Meeting }
   | { type: 'pause-meeting'; id: string; now: number }
@@ -700,7 +706,8 @@ export function reducer(state: AppState, action: Action): AppState {
       if (!draft || !draftDestinationAvailable(state, draft)) return state;
       const seconds = draft.capture ? action.audioSeconds : draft.seconds;
       if (seconds === undefined || !Number.isFinite(seconds) || (draft.capture && seconds <= 0)) return state;
-      return { ...state, records: [recordFromDraft({ ...draft, seconds }, action.recordId, state, action.now, action.compactAudio), ...state.records], drafts: state.drafts.filter(d => d.id !== draft.id) };
+      const saved = recordFromDraft({ ...draft, seconds }, action.recordId, state, action.now, action.compactAudio, action.audioOnly);
+      return { ...state, records: [saved, ...state.records], drafts: state.drafts.filter(d => d.id !== draft.id) };
     }
     case 'import': return action.record.server === state.server?.address && action.record.areaId && areaAvailable(state, action.record.areaId) ? { ...state, records: [action.record, ...state.records] } : state;
     case 'connect-meeting': return state.settings.network === 'offline' || action.meeting.server !== state.server?.address || !areaAvailable(state, action.meeting.areaId) || state.meetings.some(m => m.server === action.meeting.server && m.url === action.meeting.url && ['connecting', 'waiting', 'recording'].includes(m.stage)) ? state : { ...state, meetings: [action.meeting, ...state.meetings], settings: { ...state.settings, agentName: action.meeting.agentName } };

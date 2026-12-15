@@ -1,64 +1,14 @@
-import { useEffect, useRef, useState, type Dispatch } from 'react';
+import { useEffect, useRef, type Dispatch } from 'react';
 import { snapshotsAccessible, type Action } from './model.ts';
 import { OWNER } from './fixtures.ts';
 import { assistantRequest } from './assistantContext.ts';
-import { compactPartSeconds } from './local-audio.ts';
-import config from './assistantApiConfig.json' with { type: 'json' };
+import { apiBase, type AssistantConnection } from './assistantConnection.ts';
 import type { AppState, AssistantDialog, Recording, TranscriptWord, Turn } from './types.ts';
 
-const api = '/api/thesis-assistant';
-const publishedApi = `https://thesis-desktop-demo.vercel.app${api}`;
+export { useAssistantApi, type AssistantConnection } from './assistantConnection.ts';
 export const liveModel = 'GPT-6.2 Sol';
 type ReplyEvent = Extract<Action, { type: 'api-reply' }>['event'];
-export type AssistantConnection = {
-  base: string;
-  speakerDiarizationMaxBytes?: number;
-  recorderRealtime?: boolean;
-  recorderPartSeconds?: number;
-};
 export type SpeakerTurn = { speaker: string; text: string; start: number; end: number };
-
-function apiBase() {
-  if (new URLSearchParams(location.search).get('preview') !== '1') return;
-  if (location.origin === 'http://127.0.0.1:4192') return api;
-  if (location.origin === config.publishedOrigin) return publishedApi;
-}
-
-async function apiStatus({ base }: AssistantConnection, signal: AbortSignal) {
-  const response = await fetch(`${base}/status`, {
-    credentials: 'omit', signal,
-  });
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('Сервис Ассистента недоступен. Попробуйте ещё раз.');
-  }
-  return response.json();
-}
-
-export function useAssistantApi() {
-  const [connection, setConnection] = useState<AssistantConnection>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void connectAssistantApi(controller.signal).then(result => {
-      if (!controller.signal.aborted) setConnection(result);
-    }).catch(() => { /* Static builds and ordinary previews use demo data. */ });
-    return () => controller.abort();
-  }, []);
-
-  return { connection };
-}
-
-export async function connectAssistantApi(signal: AbortSignal): Promise<AssistantConnection | undefined> {
-  const base = apiBase();
-  if (!base) return;
-  const connection = { base };
-  const status = await apiStatus(connection, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
-  if (status.live === true && status.configured !== false) {
-    const maxBytes = status.speakerDiarizationMaxBytes;
-    return { ...connection, recorderRealtime: status.recorderRealtime === true,
-      recorderPartSeconds: [80, compactPartSeconds].includes(status.recorderPartSeconds) ? status.recorderPartSeconds : undefined,
-      speakerDiarizationMaxBytes: Number.isSafeInteger(maxBytes) && maxBytes > 0 ? maxBytes : undefined };
-  }
-}
 
 class AssistantApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -116,14 +66,20 @@ function transcriptionWords(text: string, value: unknown): TranscriptWord[] | un
 async function requestTranscription(connection: AssistantConnection, audio: Blob, signal: AbortSignal, timed = false, livePreview = false) {
   const path = timed ? 'transcribe?timestamps=word' + (livePreview ? '&preview=1' : '')
     + (audio.size > 2_000_000 ? '&longRecording=1' : '') : 'transcribe';
-  const response = await post(connection, path, audio, audio.type, signal);
+  const response = await post(connection, path, audio, audio.type, signal).catch(error => {
+    // The transcription endpoint uses 422 for a clip with no recognized speech.
+    if (error instanceof AssistantApiError && error.status === 422) return undefined;
+    throw error;
+  });
+  if (!response) return undefined;
   const { transcript, words } = await response.json();
-  if (typeof transcript !== 'string' || !transcript.trim()) throw new Error('Речь не распознана. Попробуйте ещё раз.');
+  if (typeof transcript !== 'string') throw new Error('Сервис распознавания вернул некорректный ответ.');
+  if (!transcript.trim()) return undefined;
   return { text: transcript, words: timed ? transcriptionWords(transcript, words) : undefined };
 }
 
-export async function transcribeDictation(connection: AssistantConnection, audio: Blob, signal: AbortSignal): Promise<string> {
-  return (await requestTranscription(connection, audio, signal)).text;
+export async function transcribeDictation(connection: AssistantConnection, audio: Blob, signal: AbortSignal) {
+  return (await requestTranscription(connection, audio, signal))?.text;
 }
 
 async function streamReply(connection: AssistantConnection, dialog: AssistantDialog, turn: Turn, signal: AbortSignal, emit: (event: ReplyEvent) => void) {
@@ -131,11 +87,7 @@ async function streamReply(connection: AssistantConnection, dialog: AssistantDia
 }
 
 export async function transcribeAudioPart(connection: AssistantConnection, audio: Blob, signal: AbortSignal, livePreview = false) {
-  try { return await requestTranscription(connection, audio, signal, true, livePreview); }
-  catch (error) {
-    if (error instanceof AssistantApiError && error.status === 422) return undefined;
-    throw error;
-  }
+  return requestTranscription(connection, audio, signal, true, livePreview);
 }
 
 export async function summarizeAudioText(connection: AssistantConnection, record: Pick<Recording, 'id' | 'title'>,

@@ -1,10 +1,51 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './acceptance-test.ts';
 
 async function pinFromCatalogue(page: Page, name: string) {
   const catalogue = page.getByRole('table', { name: 'Пространства' });
   await catalogue.getByRole('button', { name: `Действия пространства: ${name}`, exact: true }).click();
   await page.getByRole('menuitem', { name: 'Закрепить в боковой панели', exact: true }).click();
 }
+
+test('the catalogue shortcut counts all spaces and can create one from its menu', async ({ page }) => {
+  await page.goto('/?preview=1#/spaces');
+  await page.mouse.move(600, 120);
+  const nav = page.getByRole('navigation', { name: 'Пространства', exact: true });
+  const catalogue = nav.getByRole('button', { name: 'Все пространства', exact: true });
+  const badge = catalogue.locator('xpath=ancestor::li[1]').locator('[data-slot="sidebar-menu-badge"]');
+  const actions = nav.getByRole('button', { name: 'Действия со всеми пространствами', exact: true });
+  const rows = page.getByRole('table', { name: 'Пространства' }).locator('tbody tr');
+  await expect(rows.first()).toBeVisible();
+  const total = await rows.count();
+  await expect(badge).toHaveText(String(total));
+  await expect(badge).toBeVisible();
+  await expect(actions).toHaveCSS('opacity', '0');
+  await catalogue.hover();
+  await expect(badge).toBeHidden();
+  await expect(actions).toHaveCSS('opacity', '1');
+
+  await catalogue.focus();
+  await page.keyboard.press('Tab');
+  await expect(actions).toBeFocused();
+  await page.keyboard.press('Enter');
+  const create = page.getByRole('menuitem', { name: 'Создать пространство', exact: true });
+  await expect(create).toBeFocused();
+  await page.keyboard.press('Enter');
+  const form = page.getByRole('dialog', { name: 'Новое пространство', exact: true });
+  const name = form.getByRole('textbox', { name: 'Название пространства' });
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await expect(actions).toBeFocused();
+
+  await actions.click();
+  await create.click();
+  await name.fill('Пространство из боковой панели');
+  await form.getByRole('button', { name: 'Создать пространство', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Пространство из боковой панели', exact: true })).toBeVisible();
+  await expect(catalogue).toHaveAccessibleDescription(`Всего пространств: ${total + 1}`);
+  await catalogue.click();
+  await expect(rows).toHaveCount(total + 1);
+});
 
 test('workspace counts match the catalogue and leave their menu usable', async ({ page }) => {
   await page.goto('/?preview=1#/spaces');
@@ -131,6 +172,22 @@ test('keyboard dismissal preserves focus return and forward navigation', async (
 
 test.describe('a pointer without hover', () => {
   test.use({ hasTouch: true });
+  test('the compact navigation can create a space by touch', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 850 });
+    await page.goto('/?preview=1#/home');
+    await page.getByRole('button', { name: 'Переключить навигацию' }).tap();
+    const navigation = page.getByRole('dialog', { name: 'Навигация', exact: true });
+    const actions = navigation.getByRole('button', { name: 'Действия со всеми пространствами', exact: true });
+    await expect(actions).toHaveCSS('opacity', '1');
+    await actions.tap();
+    await page.getByRole('menuitem', { name: 'Создать пространство', exact: true }).tap();
+    const form = page.getByRole('dialog', { name: 'Новое пространство', exact: true });
+    await form.getByRole('textbox', { name: 'Название пространства' }).fill('Пространство в компактном окне');
+    await form.getByRole('button', { name: 'Создать пространство', exact: true }).tap();
+    await expect(navigation).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Пространство в компактном окне', exact: true })).toBeVisible();
+  });
+
   test('the count and actions remain separately available', async ({ page }) => {
     await page.goto('/?preview=1#/spaces');
     const nav = page.getByRole('navigation', { name: 'Пространства', exact: true });

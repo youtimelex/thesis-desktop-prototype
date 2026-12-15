@@ -3,27 +3,20 @@
 .assistant-layout > .conversation-panel { flex:1; min-height:0; }
 .assistant-layout > .conversation-panel[hidden] { display:none; }
 .assistant-index {display:flex;flex-direction:column;min-height:0;height:100%;}
-.assistant-index-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px;}
-.assistant-index-heading h1 {font-size:22px;line-height:28px;margin:0;}
 .assistant-index-search {padding:0 24px 16px;}
 .assistant-index-list {overflow:auto;min-height:0;padding:0 24px 24px;}
-.assistant-index-row {position:relative;display:flex;align-items:center;gap:8px;}
-.assistant-index-open[data-slot=item] {flex:1;min-width:0;gap:16px;padding:16px 52px 16px 8px;text-align:left;}
-.assistant-index-open>[data-slot=item-content] {flex:1;min-width:0;}
-.assistant-index-open [data-slot=item-description] {overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
-.assistant-index-open small,.assistant-index-open time {color:var(--main-foreground-secondary);}
-.assistant-index-open time {flex-shrink:0;}
-.assistant-index-open small {display:block;overflow-wrap:anywhere;}
-@media(max-width:800px) {.assistant-index-heading {padding:16px;}.assistant-index-search {padding-inline:16px}.assistant-index-list {padding-inline:16px}.assistant-index-open time {max-width:70px;}}
-.conversation-context {display:block;color:var(--main-foreground-secondary);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 
-
-/* Keep the VINi Item's own hover and focus states, as in recent recordings. */
-.assistant-index-row {gap:0;}
-.assistant-index-icon {align-self:flex-start;display:flex;align-items:center;justify-content:center;flex:0 0 25px;height:24px;color:var(--main-foreground-ghost);}
-.assistant-index-actions {position:absolute;right:8px;top:50%;transform:translateY(-50%);}
+.assistant-index-row {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) auto;
+  align-items:center;
+  gap:var(--vini-base-spacing-300);
+}
+.assistant-index-preview {overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.assistant-index-meta {color:var(--vini-theme-main-foreground-secondary);overflow-wrap:anywhere;}
+@media(max-width:800px) {.assistant-index-search {padding-inline:16px}.assistant-index-list {padding-inline:16px}}
 .composer-context {max-width:735px;margin:0 auto 8px;}
-.composer-attachments {max-block-size:var(--vini-base-sizing-3000, 120px);overflow:auto;}
+.composer-attachments {max-block-size:calc(3 * var(--vini-base-sizing-600));overflow:auto;}
 .composer-sent-files {align-self:flex-end;max-inline-size:100%;}
 .composer-suggestions {
   display:grid;

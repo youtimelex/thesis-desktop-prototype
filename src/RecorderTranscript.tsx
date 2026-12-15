@@ -1,6 +1,5 @@
 import { Button, ScrollArea } from '@vini-ds/ui';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { connectAssistantApi } from './assistantApi.ts';
 import { livePartSeconds, readNextLivePart } from './local-audio.ts';
 import { waitingReason } from './model.ts';
 import { useNav } from './navigation.tsx';
@@ -59,7 +58,9 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
+  const transcriptContent = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const scrollSize = useRef<{ height: number; contentHeight: number }>();
   const live = draft.liveTranscript;
   const start = live?.seconds ?? 0;
   const chunks = live?.chunks ?? 0;
@@ -69,7 +70,7 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
   const realtime = connection?.recorderRealtime ? connection.base : undefined;
   const partSeconds = realtime && !realtime.startsWith('/') ? connection?.recorderPartSeconds ?? 40 : livePartSeconds;
   const remaining = draft.seconds - start;
-  const ready = Boolean(phase && phase !== 'starting' && !recorder.busy && !recorder.error && remaining > 0.00001
+  const ready = Boolean(phase && phase !== 'starting' && recorder.canTranscribe && remaining > 0.00001
     && (remaining >= partSeconds || phase === 'paused'));
   const enabled = state.authenticated && state.server?.address === draft.server && !waiting;
   const stream = useRecorderCaptions(recorder.capture?.audio, enabled ? realtime : undefined);
@@ -87,7 +88,7 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
   }, [draft.id, enabled, audioCheckpoints]);
 
   useEffect(() => {
-    if (!ready || !enabled || error || pending || audioCheckpoints.has(draft.id)) return;
+    if (!connection || !ready || !enabled || error || pending || audioCheckpoints.has(draft.id)) return;
     const controller = new AbortController();
     const { signal } = controller;
     const recognize = async (): Promise<AudioCheckpoint> => {
@@ -97,9 +98,7 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
       const end = start + part.seconds;
       let segment;
       if (!part.silent) {
-        const api = connection ?? await connectAssistantApi(signal);
-        if (!api) throw new Error('Сервис распознавания недоступен.');
-        segment = await recognizeSegment(api, part.audio, start, end, `live-${chunks}`, signal, true);
+        segment = await recognizeSegment(connection, part.audio, start, end, `live-${chunks}`, signal, true);
       }
       signal.throwIfAborted();
       return { start, end, segment, chunks: chunks + part.chunks };
@@ -127,32 +126,59 @@ export function RecorderTranscript({ draft }: { draft: Draft }) {
 
   const followTranscript = useCallback(() => {
     const element = viewport.current;
-    if (element && follow.current) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    scrollSize.current = { height: element.clientHeight, contentHeight: element.scrollHeight };
+    if (follow.current) element.scrollTop = element.scrollHeight;
   }, []);
   useLayoutEffect(() => {
     followTranscript();
     if (!live?.segments.length && !hasCaptions) follow.current = true;
   }, [live?.segments, captions, hasCaptions, followTranscript]);
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const observer = new ResizeObserver(followTranscript);
+    observer.observe(element);
+    if (transcriptContent.current) observer.observe(transcriptContent.current);
+    return () => observer.disconnect();
+  }, [followTranscript]);
 
-  const empty = waiting ? (waiting === 'wifi' ? 'Распознавание продолжится по Wi-Fi.' : 'Распознавание продолжится при подключении к сети.')
-    : pending ? 'Распознаём речь…' : draft.paused ? 'Здесь появится распознанная речь.' : 'Слушаем. Здесь появится текст записи.';
+  const serviceHint = assistantApi.status === 'local' ? 'В этом режиме сохраняется только аудио. Запись останется в браузере.'
+    : assistantApi.status === 'disabled' ? 'Распознавание речи отключено на сервере. Аудио сохранится в браузере.'
+    : waiting === 'wifi' ? 'Распознавание продолжится по Wi-Fi.'
+    : waiting ? 'Распознавание продолжится при подключении к сети.'
+    : assistantApi.status === 'checking' ? 'Проверяем доступность распознавания…' : '';
+  const issue = serviceHint ? '' : assistantApi.status === 'unavailable' ? 'Сервис распознавания временно недоступен.' : error;
+  const empty = pending ? 'Распознаём речь…' : draft.paused ? 'Здесь появится распознанная речь.' : 'Слушаем. Здесь появится текст записи.';
   return <section className="recorder-transcript" aria-label="Транскрипция">
     <ScrollArea className="recorder-transcript-scroll" viewportProps={{
       ref: viewport, className: 'recorder-transcript-viewport', role: 'region', 'aria-label': 'Текст записи', tabIndex: 0,
       onScroll: event => {
         const el = event.currentTarget;
+        const size = scrollSize.current;
+        // A layout change can move the viewport before the resize observer runs.
+        if (size?.height !== el.clientHeight || size.contentHeight !== el.scrollHeight) {
+          followTranscript();
+          return;
+        }
         follow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 4;
       },
     }}>
-      <div className="recorder-transcript-lines vini-text-desktop-body-regular-500" role="log" aria-label="Распознанные фрагменты">
-        {saved?.map(segment => <p key={segment.id}>{segment.text}</p>)}
-        {captions?.lines.map(line => line.text && (line.complete
-          ? <p key={line.id}>{line.text}</p>
-          : <PartialCaption key={line.id} text={line.text} onReveal={followTranscript} />))}
+      <div ref={transcriptContent}>
+        <div className="recorder-transcript-lines vini-text-desktop-body-regular-500" role="log" aria-label="Распознанные фрагменты">
+          {saved?.map(segment => <p key={segment.id}>{segment.text}</p>)}
+          {captions?.lines.map(line => line.text && (line.complete
+            ? <p key={line.id}>{line.text}</p>
+            : <PartialCaption key={line.id} text={line.text} onReveal={followTranscript} />))}
+        </div>
+        {(serviceHint || !hasCaptions && !live?.segments.length) && !issue && <p className="recorder-transcript-hint">{serviceHint || empty}</p>}
+        {!issue && <div className="recorder-transcript-tail" aria-hidden="true" />}
       </div>
-      {(!hasCaptions && !live?.segments.length || waiting) && !error && <p className="recorder-transcript-hint">{empty}</p>}
     </ScrollArea>
-    {error && <div className="recorder-transcript-error"><span role="alert">{error} Записанное аудио хранится в браузере.</span>
-      <Button size="400" variant="text" disabled={!enabled} onClick={() => setError('')}>Повторить</Button></div>}
+    {issue && <div className="recorder-transcript-error"><span role="alert">{issue} Записанное аудио хранится в браузере.</span>
+      <Button size="400" variant="text" disabled={!enabled} onClick={() => {
+        setError('');
+        if (assistantApi.status === 'unavailable') assistantApi.retry();
+      }}>Повторить</Button></div>}
   </section>;
 }

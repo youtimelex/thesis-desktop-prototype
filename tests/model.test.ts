@@ -12,6 +12,24 @@ const dialog = (s: AppState, id = 'dialog-decisions') => s.dialogs.find(d => d.i
 const all = { kind: 'all' as const };
 const tick = (s: AppState, count: number) => { for (let i = 0; i < count; i++) s = reducer(s, { type: 'tick', now: now + i * 1000 }); return s; };
 
+test('audio-only finish preserves the recording and prior captions without scheduling an upload', () => {
+  const segment = { id: 'live-0', speaker: 'Фрагмент', color: '', start: 0, end: 4, text: 'Утвердили план.' };
+  const draft: Draft = { ...initialState().drafts[0], id: 'local-draft', capture: true,
+    liveTranscript: { chunks: 4, seconds: 4, segments: [segment] } };
+  const started = reducer(initialState(), { type: 'create-draft', draft });
+  const saved = reducer(started, { type: 'finish-draft', id: draft.id, recordId: 'local-audio', now, audioSeconds: 9, audioOnly: true });
+  const restored = tick(hydrateState(JSON.parse(JSON.stringify(saved)), initialState()), 30);
+  const record = rec(restored, 'local-audio');
+  assert.equal(record.audioId, draft.id);
+  assert.equal(record.duration, 9);
+  assert.equal(record.status, 'local');
+  assert.equal(record.processing, undefined);
+  assert.equal(record.uploadRequested, undefined);
+  assert.equal(retryPresentation(restored, record), null);
+  assert.equal(materialAvailable(record, 'transcript'), true);
+  assert.deepEqual(record.transcript, [segment]);
+});
+
 test('real dictaphone audio advances only on API results and keeps the recognised part on retry', () => {
   const draft: Draft = { ...initialState().drafts[0], id: 'real-draft', capture: true };
   let state = initialState();
@@ -245,7 +263,7 @@ test('changing sources after a question requires a new dialog and transfers the 
 test('a global dialog accepts source selection before the first question and locks it afterward', () => {
   let state = initialState();
   const chosen: Scope = { mode: 'explicit', areaId: 'all', recordIds: ['project-committee'] };
-  state = reducer(state, { type: 'update-dialog', id: 'dialog-draft', patch: { scope: chosen }, now });
+  state = reducer(state, { type: 'update-dialog', id: 'dialog-draft', patch: { scope: chosen, draft: 'Какие вопросы остались открытыми?' }, now });
   assert.deepEqual(dialog(state, 'dialog-draft').scope, chosen);
   state = reducer(state, { type: 'send', id: 'dialog-draft', turnId: 'first-turn', now });
   assert.equal(dialog(state, 'dialog-draft').turns.length, 1);
@@ -259,7 +277,10 @@ test('Assistant retry reuses the same question and snapshots', () => {
   assert.equal(dialog(s).turns.length, 2); assert.equal(dialog(s).turns.at(-1)!.status, 'ready'); assert.deepEqual(dialog(s).turns.at(-1)!.snapshots, before.snapshots);
 });
 test('server and owner isolation protect dialog history and mutations', () => {
-  const s = initialState(); s.dialogs.push({ ...dialog(s), id: 'foreign', server: 'other.company.ru' }); s.dialogs.push({ ...dialog(s), id: 'other-owner', owner: 'other@sever.ru' });
+  const s = initialState();
+  assert.equal(visibleDialogs(s).some(d => d.id === 'dialog-draft'), false);
+  dialog(s, 'dialog-draft').draft = 'Мой вопрос';
+  s.dialogs.push({ ...dialog(s), id: 'foreign', server: 'other.company.ru' }); s.dialogs.push({ ...dialog(s), id: 'other-owner', owner: 'other@sever.ru' });
   assert.equal(visibleDialogs(s).length, 3); const next = reducer(s, { type: 'delete-dialog', id: 'foreign' }); assert.equal(next.dialogs.length, 5);
 });
 test('rehydration pauses captures and makes interrupted requests retryable', () => {

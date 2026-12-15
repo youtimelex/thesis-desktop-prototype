@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './acceptance-test.ts';
 
 test.describe('Home demo schedule', () => {
   test.use({ timezoneId: 'Europe/Moscow' });
@@ -87,7 +87,15 @@ test('creation controls expose their visible field labels', async ({ page }) => 
   await upload.getByRole('button', { name: 'Отмена', exact: true }).click();
 
   await page.getByRole('button', { name: /^Продолжить запись:/ }).click();
-  await expect(page.getByRole('combobox', { name: 'Папка после отправки', exact: true })).toBeVisible();
+  const folder = page.getByRole('button', { name: 'Папка после отправки: Без папки', exact: true });
+  await folder.press('Enter');
+  const option = page.getByRole('menuitemradio', { name: 'Для разбора', exact: true });
+  await expect(option).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(folder).toBeFocused();
+  await folder.press('Enter');
+  await option.click();
+  await expect(page.getByRole('button', { name: 'Папка после отправки: Для разбора', exact: true })).toBeVisible();
 });
 
 for (const width of [1280, 900]) {
@@ -567,7 +575,7 @@ test('space records keep date and duration together and open Assistant from More
   await page.goto('/?preview=1#/spaces/demo-scale-platform');
 
   const list = page.getByRole('region', { name: 'Список записей' });
-  const record = list.getByRole('button', { name: /^Рабочая синхронизация: разработка платформы \(демо\),/ });
+  const record = list.getByRole('button', { name: /^Рабочая синхронизация: разработка платформы \(демо\) .*мин .*ВКС,/ });
   await expect(record).toBeVisible();
   const [titleCenter, dateCenter, durationCenter] = await record.evaluate(element =>
     ['.compact-row-top', '.row-date', '.row-duration'].map(selector => {
@@ -661,6 +669,7 @@ test('meeting preparation retries, cites each source and reuses the result on re
   let requests = 0;
   let releaseFirstResponse: () => void = () => {};
   const firstResponse = new Promise<void>(resolve => { releaseFirstResponse = resolve; });
+  await page.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: true } }));
   await page.route('**/api/thesis-assistant/preparation', async route => {
     requests++;
     const body = route.request().postDataJSON();
@@ -727,6 +736,7 @@ test('meeting preparation retries, cites each source and reuses the result on re
 test('meeting preparation replaces the cached summary citation after a transcript edit', async ({ page }) => {
   const changedText = 'Решили выпускать мобильный клиент в пятницу.';
   let requests = 0;
+  await page.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: true } }));
   await page.route('**/api/thesis-assistant/preparation', route => {
     const source = route.request().postDataJSON().sources.find((s: { recordId: string }) => s.recordId === 'project-committee');
     requests++;

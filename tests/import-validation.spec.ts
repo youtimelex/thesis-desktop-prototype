@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './acceptance-test.ts';
 
 test('invalid file choices cannot submit an earlier file and a valid choice recovers', async ({ page }) => {
   await page.goto('/?preview=1#/home');
@@ -6,7 +6,7 @@ test('invalid file choices cannot submit an earlier file and a valid choice reco
   await page.getByRole('menuitem', { name: 'Загрузить файл', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Загрузить запись' });
   const fileInput = dialog.getByLabel('Аудио- или видеофайл');
-  const submit = dialog.getByRole('button', { name: 'Загрузить запись', exact: true });
+  const submit = dialog.getByRole('button', { name: 'Создать демо-карточку', exact: true });
 
   const selectFile = dialog.getByRole('button', { name: 'Выбрать файл', exact: true });
   await selectFile.focus();

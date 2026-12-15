@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { transcribeDictation, type AssistantConnection } from './assistantApi.ts';
-import { microphoneError, requestMicrophone, stopMicrophone, waveformLevel } from './microphone.ts';
+import { microphoneError, requestMicrophone, stopMicrophone, waveformHistorySize, waveformLevel } from './microphone.ts';
 
 type Dictation =
   | { phase: 'starting' | 'processing' }
@@ -18,7 +18,6 @@ type Recording = {
 };
 
 const formats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'];
-const waveformSize = 64;
 const sampleInterval = 48;
 
 function releaseMicrophone(recording: Recording) {
@@ -38,7 +37,7 @@ function cancelRecording(recording?: Recording | null) {
   releaseMicrophone(recording);
 }
 
-export function useAssistantDictation(dialogId: string | undefined, connection: AssistantConnection | undefined, available: boolean, onTranscript: (text: string) => boolean) {
+export function useAssistantDictation(dialogId: string | undefined, connection: AssistantConnection | undefined, available: boolean, onTranscript: (text: string) => boolean, onNoSpeech: () => void) {
   const [dictation, setDictation] = useState<Dictation | null>(null);
   const [error, setError] = useState('');
   const current = useRef<Recording | null>(null);
@@ -137,14 +136,16 @@ export function useAssistantDictation(dialogId: string | undefined, connection: 
         setDictation({ phase: 'processing' });
         const audio = new Blob(chunks, { type: recorder.mimeType || mimeType });
         chunks.length = 0;
-        if (!audio.size || (sampled && peakLevel < 0.003)) {
-          fail('Речь не распознана. Проверьте микрофон и попробуйте ещё раз.');
-          return;
-        }
         try {
-          const transcript = await transcribeDictation(connection, audio, recording.controller.signal);
+          const silent = !audio.size || (sampled && peakLevel < 0.003);
+          const transcript = silent ? undefined : await transcribeDictation(connection, audio, recording.controller.signal);
           if (!isCurrent() || target.current.dialogId !== dialogId || !target.current.available) return;
           current.current = null;
+          if (!transcript) {
+            setDictation(null);
+            onNoSpeech();
+            return;
+          }
           setDictation(target.current.onTranscript(transcript) ? null : { phase: 'review', transcript });
         } catch (cause) {
           fail(cause instanceof TypeError ? 'Сервис распознавания недоступен. Попробуйте ещё раз.'
@@ -172,7 +173,7 @@ export function useAssistantDictation(dialogId: string | undefined, connection: 
             const rms = Math.sqrt(audio.reduce((sum, sample) => sum + sample * sample, 0) / audio.length);
             sampled = true;
             peakLevel = Math.max(peakLevel, rms);
-            levels = [...levels.slice(1 - waveformSize), waveformLevel(rms)];
+            levels = [...levels.slice(1 - waveformHistorySize), waveformLevel(rms)];
             setDictation({ phase: 'listening', samples: levels });
           }
           recording.frame = requestAnimationFrame(measure);

@@ -4,6 +4,10 @@
 .window-navigation-overlay,.window-navigation-viewport {position:absolute;inset:0;min-block-size:0;}
 .window-navigation-sheet[data-slot="sheet-content"] {position:absolute;inset-block:0;inline-size:min(calc(var(--vini-base-sizing-600) * 7), calc(100% - var(--vini-base-spacing-500)));block-size:100%;padding:0;gap:0;overflow:hidden;}
 .window-navigation-sheet > [data-slot="sidebar"] {inline-size:100%;block-size:100%;}
+/* A dialog opened from compact navigation sits above the Sheet's window layer. */
+/* Dialog from the mobile sidebar opens above the VINi Sheet (1000). */
+.modal-overlay[data-nested] { z-index: 1001; }
+.modal[data-nested] { z-index: 1002; }
 .desktop-app.dashboard-shell .desktop-main.content-shell.dashboard-workspace {position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;height:calc(100dvh - 16px);margin:8px 8px 8px 0;border:0;border-radius:var(--app-shell-radius);overflow:hidden;background:var(--vini-theme-main-base);}
 .dashboard-shell .dashboard-topbar {flex-shrink:0;border-start-start-radius:inherit;border-start-end-radius:inherit;}
 .dashboard-topbar>span {font-size:var(--vini-typography-font-size-500);line-height:var(--vini-typography-font-line-height-body-500);}
@@ -11,6 +15,11 @@
 /* Sheet navigation occupies no permanent rail. The native trigger remains in the content header. */
 @media(max-width:1150px){.desktop-app.dashboard-shell .desktop-main.content-shell.dashboard-workspace {margin-inline:8px;}}
 .desktop-app.dashboard-shell:has(>[data-slot="sidebar"][data-state="collapsed"]) .desktop-main.content-shell.dashboard-workspace {margin-inline-start:8px;}
+@media (min-width:1151px) and (prefers-reduced-motion:no-preference) {
+  .desktop-app.dashboard-shell:has(>[data-slot="sidebar"]) .desktop-main.content-shell.dashboard-workspace {
+    transition:margin-inline-start var(--vini-base-motion-duration-200) var(--vini-base-motion-easing-ease-out);
+  }
+}
 /* Settings share the same shell geometry; only the established surface inversion differs. */
 .desktop-app.dashboard-shell.settings-shell {display:flex;--sidebar-width:calc(var(--vini-base-sizing-600)*6 + var(--vini-base-spacing-500));--app-shell-radius:var(--vini-base-border-radius-500);background:var(--vini-theme-main-base);}
 .desktop-app.dashboard-shell.settings-shell .desktop-main.content-shell.dashboard-workspace {background:var(--vini-theme-main-space);}
@@ -20,8 +29,6 @@
 .dashboard-settings-sidebar,.dashboard-settings-sidebar [data-slot="sidebar-inner"] {background:var(--vini-theme-main-base);}
 .atlas-sidebar.dashboard-settings-sidebar {background:var(--vini-theme-main-base);}
 /* Product brand composition uses the same Header and VINi icon frame in both navigation branches. */
-.atlas-brand {display:flex;align-items:center;gap:var(--vini-base-spacing-300);padding:var(--vini-base-spacing-300);}
-.atlas-brand>[data-slot="item-media"] {flex:none;}
 /* Product badge and action share the end of a navigation row. */
 .space-nav-item .atlas-project-link {transition-property:inline-size;}
 .space-nav-item[data-action-hover="true"]:is(:hover,:focus-within,:has([data-slot="sidebar-menu-action"][aria-expanded="true"])) .space-nav-count {visibility:hidden;}
@@ -29,7 +36,7 @@
 .space-nav-item[data-action-hover="false"] .atlas-project-link {padding-inline-end:calc(var(--vini-base-sizing-500) + var(--vini-base-sizing-400));}
 .space-nav-item:has([data-slot="sidebar-menu-action"][aria-expanded="true"]) [data-slot="sidebar-menu-action"] {opacity:1;pointer-events:auto;}
 /* ItemMedia supplies icon semantics/layout; the product brand adds its token-based frame. */
-.atlas-brand>[data-slot="item-media"] {width:var(--vini-base-sizing-500);height:var(--vini-base-sizing-500);border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);border-radius:var(--vini-base-border-radius-400);background:var(--vini-theme-main-surface);}
+.atlas-brand-frame {display:grid;place-items:center;flex:none;width:var(--vini-base-sizing-500);height:var(--vini-base-sizing-500);border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);border-radius:var(--vini-base-border-radius-400);background:var(--vini-theme-main-surface);}
 .atlas-brand-icon {color:var(--vini-theme-acc-foreground-primary);}
 /* One shell navigation band; record toolbar is portalled here to preserve source-aware return. */
 .dashboard-topbar {min-width:0;}
@@ -43,23 +50,10 @@
 .dashboard-topbar [data-slot="breadcrumb-item"]>* {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}
 .dashboard-topbar .record-breadcrumbs {flex:1;}
 .dashboard-topbar .detail-toolbar-actions {margin-inline-start:auto;flex:none;}
-/* Narrow lists retain all essential text instead of squeezing desktop columns to zero. */
-@media(max-width:760px){
- .dashboard-shell .linear-view.mode-list .compact-row-body {flex-direction:column;align-items:stretch;gap:4px;padding-inline-end:24px;}
- .dashboard-shell .linear-view.mode-list .compact-row-top {display:flex;flex-wrap:wrap;gap:2px;}
- .dashboard-shell .linear-view.mode-list .compact-row-top strong {flex:1 0 100%;font-size:14px;line-height:20px;}
- .dashboard-shell .linear-view.mode-list .compact-row-top .row-date {width:auto;text-align:start;}
- .dashboard-shell .linear-view.mode-list .compact-row-meta {width:100%;gap:5px;}
-
-}
 @media(max-width:760px){
  .desktop-app.dashboard-shell .player-dock {grid-template-columns:minmax(0,1fr) 55px;gap:8px;padding-inline:16px;}
  .desktop-app.dashboard-shell .player-dock .player-transport {gap:8px;}
  .desktop-app.dashboard-shell .player-dock .player-transport>[data-slot="button"] {flex-shrink:0;}
-}
-@media(max-width:760px){
- .dashboard-shell .linear-view.mode-list .record-table .compact-row-meta .row-area {display:inline;flex:1 1 auto;}
- .dashboard-shell .linear-view.mode-list .record-table .compact-row-meta .row-duration {display:inline;flex:none;}
 }
 /* Window review: one deliberate inset below record tabs, not stacked legacy paddings. */
 .dashboard-shell .linear-card .record-inner {padding-top:var(--vini-base-spacing-500);}
@@ -78,9 +72,10 @@
 .unified-window-toolbar [data-slot="breadcrumb-list"] {overflow:visible;}
 .unified-window-toolbar [data-slot="breadcrumb-item"] {flex-shrink:0;max-width:240px;}
 @media(max-width:600px){
- .desktop-app.dashboard-shell {--window-toolbar-height:72px;}
- .dashboard-shell .unified-window-toolbar {flex-wrap:wrap;gap:4px 12px;padding:6px 12px;align-content:center;}
- .unified-window-toolbar>.page-navigation-fallback,.unified-window-toolbar>#page-toolbar-slot {flex:1 0 100%;max-width:100%;}
+ .desktop-app.dashboard-shell:not(.recorder-shell) {--window-toolbar-height:72px;}
+ .dashboard-shell .unified-window-toolbar {gap:4px 12px;padding:6px 12px;}
+ .dashboard-shell:not(.recorder-shell) .unified-window-toolbar {flex-wrap:wrap;align-content:center;}
+ .dashboard-shell:not(.recorder-shell) .unified-window-toolbar>:is(.page-navigation-fallback,#page-toolbar-slot) {flex:1 0 100%;max-width:100%;}
  .unified-window-toolbar [data-slot="breadcrumb-item"] {max-width:160px;}
 }
 /* 4188 annotation review: quiet shell and a single intentional gap below tabs. */
@@ -108,17 +103,8 @@
 .dashboard-shell.settings-shell .unified-window-toolbar{background:var(--vini-theme-main-base);}
 
 .atlas-brand-row{display:flex;align-items:center;min-width:0;}
-button.atlas-brand{flex:1;min-width:0;width:100%;text-align:left;border-radius:var(--vini-base-border-radius-400);cursor:pointer;}
-button.atlas-brand:hover{background:var(--vini-theme-main-surface-hover);}
-button.atlas-brand:focus-visible{outline:2px solid var(--acc-focus);outline-offset:-2px;}
 
-/* Record rows follow their content, not a viewport-wide legacy two-line minimum. */
-.dashboard-shell .linear-view.mode-list .records-pane .record-row-open {min-height:46px;padding-block:7px;padding-inline:14px 62px;align-items:center;}
-.dashboard-shell .linear-view.mode-list .records-pane .row-actions {top:50%;right:14px;transform:translateY(-50%);}
 .dashboard-shell .linear-view.mode-list .records-pane {border-inline-end:0;}
-@container record-list (max-width:600px) {
- .dashboard-shell .linear-view.mode-list .records-pane .record-row-open {min-height:0;padding-block:8px;}
-}
 /* One product header composition using VINi Heading, Badge and controls. */
 .dashboard-shell .section-header {flex-shrink:0;padding:24px 28px 16px;border-bottom:1px solid var(--main-border);}
 .dashboard-shell .section-header .shared-page-header {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:16px;min-height:36px;margin:0;}
@@ -141,10 +127,7 @@ button.atlas-brand:focus-visible{outline:2px solid var(--acc-focus);outline-offs
 .dashboard-shell .home-workspace>.section-header {margin-inline:calc(-1 * var(--page-gutter));border-bottom:0;}
 .dashboard-shell .spaces-page>.page-scroll {padding:var(--section-gap) var(--page-gutter) 36px;}
 .dashboard-shell .assistant-index-list {padding:var(--section-gap) var(--page-gutter) 24px;}
-.dashboard-shell .assistant-index-row {padding-inline:0;align-items:center;}
 .dashboard-shell .linear-view.mode-list .records-pane .library-page {padding:var(--section-gap) var(--page-gutter) 24px;}
-.dashboard-shell .linear-view.mode-list .records-pane .record-row-open {padding-inline:8px 66px;}
-.dashboard-shell .linear-view.mode-list .records-pane .row-actions {top:50%;bottom:auto;right:8px;transform:translateY(-50%);display:flex;align-items:center;}
 .dashboard-shell .workspace-catalogue th,.dashboard-shell .members-table-heading,.dashboard-shell .table-heading {color:var(--vini-theme-main-foreground-secondary);}
 .dashboard-shell .record-facts>div:last-child {border-bottom:0;}
 .dashboard-shell .linear-view.mode-list .records-pane .section-header .page-description {display:block;}
@@ -168,7 +151,7 @@ button.atlas-brand:focus-visible{outline:2px solid var(--acc-focus);outline-offs
 
 /* Record review: title alignment and one independently collapsible video block. */
 .record-title-with-type {flex-direction:column;align-items:flex-start;gap:12px;}
-.record-title-with-type .record-source-frame {align-self:flex-start;flex-shrink:0;}
+.record-title-with-type .record-source-tile {flex-shrink:0;}
 .record-video-heading {width:100%;justify-content:space-between;padding:0 0 12px;min-height:32px;}
 .record-video-heading>span:first-child {text-align:left;flex:1;}
 .record-video-heading>span:last-child {flex:0 0 auto;}

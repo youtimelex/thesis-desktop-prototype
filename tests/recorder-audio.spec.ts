@@ -1,4 +1,4 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from './acceptance-test.ts';
 import { STORAGE_KEY } from '../src/model.ts';
 import type { Recording } from '../src/types.ts';
 
@@ -25,6 +25,7 @@ async function useTestMicrophone(page: Page, denyOnce = false) {
       source.start();
       await context.resume();
       const track = destination.stream.getAudioTracks()[0];
+      Object.defineProperty(track, 'label', { configurable: true, value: 'Default - Микрофон MacBook' });
       const stop = track.stop.bind(track);
       track.stop = () => { stop(); void context.close(); };
       Object.assign(window, { latestRecorderTrack: track, setRecorderTestGain: (value: number) => { gain.gain.value = value; } });
@@ -38,6 +39,85 @@ async function startFromHome(page: Page) {
   await page.getByRole('button', { name: 'Записать', exact: true }).click();
   await expect(page.getByTestId('recorder-page')).toBeVisible();
 }
+
+for (const mode of ['ordinary', 'disabled preview']) {
+  test(`${mode} saves playable audio locally without promising or requesting transcription`, async ({ page }) => {
+    const preview = mode === 'disabled preview';
+    const calls: string[] = [];
+    await page.route('**/api/**', route => {
+      calls.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ json: { live: true, configured: false } });
+    });
+    await useTestMicrophone(page);
+    // Both catalogues live in a fresh Playwright context, including the regular one.
+    // Another tab opened before capture must not overwrite the new record.
+    const other = preview ? null : await page.context().newPage();
+    if (other) {
+      await other.goto('/#/spaces');
+      await expect(other.getByRole('table', { name: 'Пространства' })).toBeVisible();
+      await page.bringToFront();
+    }
+    await page.goto(preview ? '/?preview=1#/records' : '/#/home');
+    const action = page.getByRole('button', { name: 'Записать', exact: true });
+    const hint = (preview ? 'Распознавание отключено на сервере' : 'Только аудио в браузере') + '. Личное · Без папки';
+    await expect(action).toHaveAccessibleDescription(hint);
+    await action.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('tooltip')).toHaveText(hint);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toBeHidden();
+    await expect(action).toBeFocused();
+    await action.click();
+    const recorder = page.getByTestId('recorder-page');
+    await expect(recorder).toContainText(preview ? 'Распознавание речи отключено на сервере' : 'сохраняется только аудио');
+    await expect(recorder.getByRole('timer')).toHaveText('00:01');
+    await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
+    await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
+    await expect(recorder.getByRole('alert')).toHaveCount(0);
+    await expect(recorder.getByRole('button', { name: 'Повторить' })).toHaveCount(0);
+    await recorder.getByRole('button', { name: 'Завершить', exact: true }).click();
+    const saved = page.getByRole('heading', { name: 'Аудиозапись сохранена' });
+    await expect(saved).toBeVisible();
+    await expect(page.getByText('Аудиозапись сохранена, готовим материалы')).toHaveCount(0);
+    if (other) {
+      await other.bringToFront();
+      const table = other.getByRole('table', { name: 'Пространства' });
+      await table.getByRole('button', { name: 'Действия пространства: Проектный комитет', exact: true }).click();
+      await other.getByRole('menuitem', { name: 'Закрепить в боковой панели', exact: true }).click();
+      const pinned = other.getByRole('button', { name: 'Пространство: Проектный комитет', exact: true });
+      await expect(pinned).toBeVisible();
+      await other.reload();
+      await expect(pinned).toBeVisible();
+      await other.close();
+    }
+    await page.reload();
+    await expect(saved).toBeVisible();
+    await expect(page.getByTestId('player-dock').getByRole('button', { name: 'Воспроизвести запись' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /Повторить распознавание|Отправить запись/ })).toHaveCount(0);
+    if (preview) expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter(path => !preview || path !== '/api/thesis-assistant/status')).toEqual([]);
+  });
+}
+
+test('a temporary status failure retries recognition from already recorded audio', async ({ page }) => {
+  let available = false;
+  await page.route('**/api/thesis-assistant/status', route => available
+    ? route.fulfill({ json: { live: true } })
+    : route.fulfill({ status: 503, json: {} }));
+  await page.route(transcriptionRoute, route => route.fulfill({ json: { transcript: 'Записано до восстановления связи.' } }));
+  await useTestMicrophone(page);
+  await startFromHome(page);
+  const recorder = page.getByTestId('recorder-page');
+  await expect(recorder.getByRole('alert')).toContainText('Сервис распознавания временно недоступен');
+  await expect(recorder.getByRole('timer')).toHaveText('00:01');
+  await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
+  available = true;
+  await recorder.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(recorder.getByRole('log')).toContainText('Записано до восстановления связи.');
+  await expect(recorder.getByRole('alert')).toHaveCount(0);
+});
 
 test('live captions replace a partial with the completed phrase and fall back when the stream drops', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -75,7 +155,7 @@ test('live captions replace a partial with the completed phrase and fall back wh
       socket.send(JSON.stringify({ type: 'completed', id: 'phrase', text: 'Обсудили пилот.' }));
     };
     addHistory = () => {
-      for (let index = 1; index <= 12; index++) {
+      for (let index = 1; index <= 36; index++) {
         socket.send(JSON.stringify({ type: 'completed', id: `history-${index}`, text: `Фраза ${index}.` }));
       }
     };
@@ -100,7 +180,7 @@ test('live captions replace a partial with the completed phrase and fall back wh
   const view = recorder.getByRole('region', { name: 'Текст записи' });
   const bottomGap = () => view.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
   addHistory();
-  await expect(transcript.locator('p').last()).toHaveText('Фраза 12.');
+  await expect(transcript.locator('p').last()).toHaveText('Фраза 36.');
   await expect.poll(bottomGap).toBeLessThanOrEqual(1);
   await view.hover();
   await page.mouse.wheel(0, -80);
@@ -119,6 +199,9 @@ test('live captions replace a partial with the completed phrase and fall back wh
   expect(await view.evaluate(el => el.scrollTop)).toBe(readingPosition);
   await page.mouse.wheel(0, 1000);
   await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 390, height: 570 });
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await expect(recorder.getByRole('button', { name: 'Завершить', exact: true })).toBeInViewport();
   await disconnect();
   await expect(transcript).toHaveText('Текст из сохранённого аудио.', { timeout: 10_000 });
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
@@ -130,14 +213,14 @@ test('realtime session rotation queues audio and keeps earlier phrases in order'
   }));
   const sockets: WebSocketRoute[] = [];
   const received: number[] = [];
-  let firstDrained = false;
+  const drained: number[] = [];
   await page.routeWebSocket('**/api/thesis-assistant/recorder-realtime', socket => {
     const index = sockets.length;
     sockets.push(socket);
     received.push(0);
     socket.onMessage(message => {
       if (typeof message !== 'string') received[index]++;
-      else if (index === 0 && message === 'finish') firstDrained = true;
+      else if (message === 'finish') drained.push(index);
     });
     if (index === 0) socket.send(JSON.stringify({ type: 'ready' }));
   });
@@ -146,14 +229,18 @@ test('realtime session rotation queues audio and keeps earlier phrases in order'
   const recorder = page.getByTestId('recorder-page');
   const transcript = recorder.getByRole('log');
   await expect.poll(() => received[0] ?? 0).toBeGreaterThan(0);
+  expect(sockets).toHaveLength(1);
   sockets[0].send(JSON.stringify({ type: 'completed', id: 'first', text: 'Первая фраза.' }));
   await expect(transcript.locator('p')).toHaveText(['Первая фраза.']);
 
   sockets[0].send(JSON.stringify({ type: 'rotate' }));
   await expect.poll(() => sockets.length).toBe(2);
-  await expect.poll(() => firstDrained).toBe(true);
+  await expect.poll(() => drained).toEqual([0]);
   // The microphone keeps delivering PCM while the replacement waits for its ready event.
-  await expect(recorder.getByRole('timer')).toHaveText('00:02');
+  const elapsed = async () => (await recorder.getByRole('timer').innerText()).split(':')
+    .reduce((seconds, value) => seconds * 60 + Number(value), 0);
+  const waitingSince = await elapsed();
+  await expect.poll(elapsed).toBeGreaterThanOrEqual(waitingSince + 2);
   expect(received[1]).toBe(0);
   await expect(transcript.locator('p')).toHaveText(['Первая фраза.']);
   sockets[1].send(JSON.stringify({ type: 'ready' }));
@@ -168,14 +255,27 @@ test('realtime session rotation queues audio and keeps earlier phrases in order'
 
   sockets[1].send(JSON.stringify({ type: 'rotate' }));
   await expect.poll(() => sockets.length).toBe(3);
-  await sockets[2].close({ code: 1011 });
-  await expect(transcript.locator('p')).toHaveText(history);
+  await expect.poll(() => drained).toEqual([0, 1]);
+  expect(received[2]).toBe(0);
+  sockets[2].send(JSON.stringify({ type: 'ready' }));
+  await expect.poll(() => received[2]).toBeGreaterThan(0);
+  sockets[2].send(JSON.stringify({ type: 'completed', id: 'first', text: 'Третья сессия.' }));
+  sockets[1].send(JSON.stringify({ type: 'completed', id: 'tail', text: 'Вторая сессия завершена.' }));
+  await sockets[1].close();
+  const afterTwoRotations = [...history, 'Вторая сессия завершена.', 'Третья сессия.'];
+  await expect(transcript.locator('p')).toHaveText(afterTwoRotations);
+
+  // A subsequent replacement can still fail before it becomes ready.
+  sockets[2].send(JSON.stringify({ type: 'rotate' }));
+  await expect.poll(() => sockets.length).toBe(4);
+  await sockets[3].close({ code: 1011 });
+  await expect(transcript.locator('p')).toHaveText(afterTwoRotations);
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
 });
 
 test('live transcript follows new speech, preserves reading position and only processes the remaining audio on finish', async ({ page }) => {
   test.setTimeout(50_000);
-  const first = 'Первый вопрос обсуждения. '.repeat(70).trim();
+  const first = 'Первый вопрос обсуждения. '.repeat(160).trim();
   const second = 'Переходим к следующему вопросу.';
   const liveBytes: number[] = [];
   const finalBytes: number[] = [];
@@ -190,9 +290,11 @@ test('live transcript follows new speech, preserves reading position and only pr
   await useTestMicrophone(page);
   await startFromHome(page);
   const recorder = page.getByTestId('recorder-page');
-  const fields = recorder.locator('.recorder-fields > *');
-  expect(new Set(await fields.evaluateAll(items => items.map(el => el.getBoundingClientRect().top))).size).toBe(1);
   const view = recorder.getByRole('region', { name: 'Текст записи' });
+  const height = await view.evaluate(el => el.clientHeight);
+  await page.setViewportSize({ width: 1440, height: 650 });
+  await expect.poll(() => view.evaluate(el => el.clientHeight)).toBeLessThan(height - 150);
+  await expect(recorder.getByRole('button', { name: 'Завершить', exact: true })).toBeInViewport();
   await expect(view.getByText(first, { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => view.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   await view.hover();
@@ -204,7 +306,7 @@ test('live transcript follows new speech, preserves reading position and only pr
   // Leave at least one committed PCM chunk for final processing.
   await expect(recorder.getByRole('timer')).toHaveText('00:13');
   await recorder.getByRole('button', { name: 'Завершить', exact: true }).click();
-  await expect(page.getByText('Готово.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Готово.', { exact: true })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('tab', { name: /^Транскрипция/ }).click();
   await expect(page.locator('.transcript-segment p')).toHaveText([first, second, 'Конец записи.']);
   const audioBytes = await page.locator('audio').evaluate(async audio => (await (await fetch(audio.src)).blob()).size - 44);
@@ -272,6 +374,95 @@ test('a preview error leaves the microphone running; retry, pause, reload and re
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
 });
 
+test('switching microphones keeps the current draft recording and preserves the last working input on failure', async ({ page }) => {
+  await page.route(transcriptionRoute, route => route.fulfill({ json: { transcript: 'Распознавание продолжается.' } }));
+  await useTestMicrophone(page);
+  await startFromHome(page);
+  const recorder = page.getByTestId('recorder-page');
+  await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
+  const microphone = recorder.getByRole('button', { name: /^Микрофон:/ });
+  await expect(microphone).toHaveAccessibleName('Микрофон: Микрофон MacBook');
+  await page.evaluate(() => {
+    const media = navigator.mediaDevices;
+    const original = media.getUserMedia.bind(media);
+    Reflect.set(window, 'previousRecorderTrack', Reflect.get(window, 'latestRecorderTrack'));
+    media.enumerateDevices = async () => [
+      { kind: 'audioinput', deviceId: 'default', label: 'Default - Микрофон MacBook', groupId: 'macbook' },
+      { kind: 'audioinput', deviceId: 'built-in', label: 'Микрофон MacBook', groupId: 'macbook' },
+      { kind: 'audioinput', deviceId: 'usb-audio', label: 'USB-микрофон' },
+      { kind: 'audioinput', deviceId: 'unavailable', label: 'Недоступный микрофон' },
+    ] as MediaDeviceInfo[];
+    media.getUserMedia = async constraints => {
+      const audio = constraints?.audio as MediaTrackConstraints;
+      const device = (audio.deviceId as ConstrainDOMStringParameters | undefined)?.exact;
+      if (device === 'unavailable') throw new DOMException('Unavailable', 'NotFoundError');
+      const stream = await original(constraints);
+      if (device === 'usb-audio') Object.defineProperty(stream.getAudioTracks()[0], 'label', { value: 'USB-микрофон' });
+      return stream;
+    };
+  });
+  await expect(recorder.getByRole('timer')).not.toHaveText('00:00');
+  await microphone.click();
+  await page.getByRole('menuitemradio', { name: 'USB-микрофон', exact: true }).click();
+  await expect(microphone).toHaveAccessibleName('Микрофон: USB-микрофон');
+  await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
+  expect(await page.evaluate(() => (Reflect.get(window, 'previousRecorderTrack') as MediaStreamTrack).readyState)).toBe('ended');
+  const timeAfterSwitch = await recorder.getByRole('timer').textContent();
+  await expect(recorder.getByRole('timer')).not.toHaveText(timeAfterSwitch!);
+
+  await microphone.click();
+  await expect(page.getByRole('menuitemradio', { name: 'USB-микрофон', exact: true })).toBeChecked();
+  await page.getByRole('menuitemradio', { name: 'Недоступный микрофон', exact: true }).click();
+  await expect(recorder.getByRole('alert')).toContainText('Микрофон не найден');
+  await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
+  await expect(microphone).toHaveAccessibleName('Микрофон: USB-микрофон');
+  await expect(recorder.getByRole('timer')).not.toHaveText('00:00');
+  expect(await page.evaluate(() => (Reflect.get(window, 'latestRecorderTrack') as MediaStreamTrack).readyState)).toBe('live');
+  await expect(recorder.getByRole('log')).toContainText('Распознавание продолжается.', { timeout: 10_000 });
+
+  await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
+  await expect(microphone).toHaveAccessibleName('Микрофон: USB-микрофон');
+  await microphone.click();
+  await page.getByRole('menuitemradio', { name: 'По умолчанию', exact: true }).click();
+  await expect(microphone).toHaveAccessibleName('Микрофон: Микрофон MacBook');
+  await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
+  await page.reload();
+  await expect(microphone).toHaveAccessibleName('Микрофон: Микрофон MacBook');
+});
+
+test('continuous sound fills the recorder waveform and survives pause and resize', async ({ page }) => {
+  // VINi intentionally draws a flat baseline with reduced motion enabled.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1179, height: 934 });
+  await useTestMicrophone(page);
+  await startFromHome(page);
+  const recorder = page.getByTestId('recorder-page');
+  const waveform = recorder.locator('[data-slot="live-waveform"]');
+  await expect(waveform).toBeVisible();
+  const signalCoverage = () => waveform.evaluate(root => {
+    const track = root.getBoundingClientRect();
+    const visible = Array.from(root.querySelectorAll('[data-slot="waveform-bar"]'), bar => bar.getBoundingClientRect())
+      .filter(bar => bar.left >= track.left && bar.right <= track.right);
+    return visible.filter(bar => bar.height > track.height / 2).length / visible.length;
+  });
+  // Let the real samples from the test oscillator reach the left edge.
+  await expect.poll(signalCoverage, { timeout: 15_000 }).toBe(1);
+  await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
+  await page.setViewportSize({ width: 740, height: 900 });
+  await expect.poll(signalCoverage).toBe(1);
+  await page.setViewportSize({ width: 1179, height: 934 });
+  await expect.poll(signalCoverage).toBe(1);
+  await recorder.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
+  // The new microphone can take a few frames to start.
+  await expect.poll(signalCoverage, { timeout: 1500 }).toBeGreaterThan(0.95);
+  await recorder.getByRole('button', { name: 'Заново', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Начать заново', exact: true }).click();
+  await expect.poll(signalCoverage).toBeLessThan(0.5);
+});
+
 test('the live waveform follows the recorded stream and freezes on pause', async ({ page }) => {
   await useTestMicrophone(page);
   await startFromHome(page);
@@ -279,7 +470,7 @@ test('the live waveform follows the recorded stream and freezes on pause', async
   const waveform = recorder.locator('[data-slot="live-waveform"]');
   await expect(waveform).toBeVisible();
   await expect(waveform).toHaveAttribute('data-state', 'active');
-  await expect(waveform).toHaveAttribute('data-size', 'lg');
+  await expect(waveform).toHaveAttribute('data-size', 'sm');
 
   const bars = waveform.locator('[data-slot="waveform-bar"]');
   const levels = () => bars.evaluateAll(elements =>
@@ -290,8 +481,12 @@ test('the live waveform follows the recorded stream and freezes on pause', async
   await expect.poll(latestLevel).toBeGreaterThan(0.5);
   await changeGain(0);
   await expect.poll(latestLevel).toBeLessThan(0.1);
-  await changeGain(0.5);
+  await changeGain(0.2);
   await expect.poll(latestLevel).toBeGreaterThan(0.5);
+  const moderateLevel = (await latestLevel())!;
+  await changeGain(0.5);
+  await expect.poll(latestLevel).toBeGreaterThan(moderateLevel + 0.05);
+  await expect.poll(latestLevel).toBeLessThan(0.99);
   await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
   await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
   const pausedLevels = await levels();
@@ -350,7 +545,9 @@ for (const flow of ['new', 'saved']) {
     const recorder = page.getByTestId('recorder-page');
     await expect(recorder.getByRole('timer')).toHaveText('00:02');
     await recorder.getByRole('button', { name: 'Завершить', exact: true }).click();
-    await expect(page.getByText('Тестовое резюме.', { exact: true })).toBeVisible();
+    // The summary header is ready before the lazy material renderer loads.
+    await expect(page.getByRole('heading', { name: 'Резюме', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Тестовое резюме.', { exact: true })).toBeVisible({ timeout: 10_000 });
     await page.getByRole('tab', { name: /^Транскрипция/ }).click();
     if (flow === 'saved') {
       await expect(page.getByTestId('segment-audio-0').locator('p')).toHaveText('Начинаем. Готово.');
@@ -444,6 +641,8 @@ test('the saved waveform reflects the audio and supports click, drag and keyboar
   const slider = dock.getByRole('slider', { name: 'Позиция воспроизведения' });
   const waveform = dock.locator('[data-slot="voice-note-seek"]');
   await expect(waveform).toBeVisible();
+  await expect(waveform).toHaveAttribute('data-controlled', 'true');
+  await expect(page.locator('audio')).toHaveCount(1);
   await expect(slider).toHaveCount(1);
   const heights = await waveform.locator('[data-slot="waveform-bar"]').evaluateAll(bars =>
     bars.map(bar => bar.getBoundingClientRect().height));
@@ -498,11 +697,20 @@ test('the saved waveform reflects the audio and supports click, drag and keyboar
   await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(duration * 0.25, 1);
   await expect(page.locator('audio')).toHaveAttribute('data-seek-count', '2');
   await expect(segment.locator('mark')).toHaveText('Первый');
-  const activeColors = await segment.locator('mark.is-current').evaluate(mark => {
-    const style = getComputedStyle(mark);
-    return { background: style.backgroundColor, text: style.color };
+  const { activeColors, expectedColors } = await segment.locator('mark.is-current').evaluate(mark => {
+    const readColors = (element: Element) => {
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, text: style.color };
+    };
+    const swatch = document.createElement('span');
+    swatch.style.backgroundColor = 'var(--vini-theme-acc-fill-selected)';
+    swatch.style.color = 'var(--vini-brand-main-light-foreground-primary)';
+    mark.parentElement!.append(swatch);
+    const expectedColors = readColors(swatch);
+    swatch.remove();
+    return { activeColors: readColors(mark), expectedColors };
   });
-  expect(activeColors).toEqual({ background: 'rgb(15, 115, 188)', text: 'rgb(253, 253, 254)' });
+  expect(activeColors).toEqual(expectedColors);
   const timecode = segment.getByRole('button', { name: '00:00', exact: true });
   await expect(timecode).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const activeTimecode = await timecode.evaluate(button => getComputedStyle(button).backgroundColor);
@@ -815,7 +1023,31 @@ test('recorded sound survives a pause, a saved draft and a reload', async ({ pag
   await startFromHome(page);
   const recorder = page.getByTestId('recorder-page');
   const draftUrl = page.url();
-  await recorder.getByRole('textbox', { name: 'Название записи' }).fill('Запись с микрофона');
+  const title = recorder.getByRole('textbox', { name: 'Название записи' });
+  const space = recorder.getByRole('combobox', { name: /^Пространство:/ });
+  const folder = recorder.getByRole('button', { name: /^Папка:/ });
+  await expect(folder).toHaveAccessibleName('Папка: Без папки');
+  await expect(folder).toHaveAttribute('data-content-mode', 'iconOnly');
+  await title.fill('Запись с микрофона');
+  await title.press('Enter');
+  await space.click();
+  const panel = page.getByRole('dialog', { name: 'Выбрать пространство', exact: true });
+  const projectSpace = panel.getByRole('option', { name: 'Проектный комитет', exact: true });
+  await expect(projectSpace).toBeVisible();
+  const searchSpace = panel.getByRole('combobox', { name: 'Поиск пространства' });
+  await expect(searchSpace).toBeFocused();
+  await searchSpace.fill('Проектный комитет');
+  await projectSpace.click();
+  await expect(panel).toBeHidden();
+  await expect(space).toHaveAccessibleName('Пространство: Проектный комитет');
+  await folder.click();
+  await page.getByRole('menuitemradio', { name: 'Планирование', exact: true }).click();
+  await expect(folder).toContainText('Планирование');
+  await folder.focus();
+  await folder.press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: 'Планирование', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(folder).toBeFocused();
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
   await expect(recorder.getByRole('timer')).toHaveText('00:01');
   await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
@@ -830,7 +1062,9 @@ test('recorded sound survives a pause, a saved draft and a reload', async ({ pag
 
   await page.goto(draftUrl);
   await page.reload();
-  await expect(recorder.getByRole('textbox', { name: 'Название записи' })).toHaveValue('Запись с микрофона');
+  await expect(title).toHaveValue('Запись с микрофона');
+  await expect(space).toHaveAccessibleName('Пространство: Проектный комитет');
+  await expect(folder).toContainText('Планирование');
   await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
   await recorder.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
@@ -871,6 +1105,62 @@ test('recorded sound survives a pause, a saved draft and a reload', async ({ pag
   expect(audioChunks).toBe(0);
 });
 
+for (const action of ['Завершить', 'Пауза']) {
+  test(`late audio transaction failure on ${action} keeps the committed draft and allows recovery`, async ({ page }) => {
+    let requests = 0;
+    await page.route(transcriptionRoute, route => {
+      requests++;
+      return route.fulfill({ status: 422, json: { error: 'Речь не распознана.' } });
+    });
+    await useTestMicrophone(page);
+    await page.goto('/?preview=1#/records');
+    await page.getByRole('button', { name: 'Записать', exact: true }).click();
+    const recorder = page.getByTestId('recorder-page');
+    const timer = recorder.getByRole('timer');
+    await expect(timer).toHaveText('00:01');
+    const draftUrl = page.url();
+
+    // Fail one real IndexedDB write. Deliver its rejection only after stop has
+    // released the microphone, independently of the size of the final PCM block.
+    await page.evaluate(() => new Promise<void>(resolve => {
+      const add = IDBObjectStore.prototype.add;
+      IDBObjectStore.prototype.add = function (...args) {
+        const request = add.apply(this, args);
+        if (this.name !== 'audio') return request;
+        IDBObjectStore.prototype.add = add;
+        const tx = this.transaction;
+        tx.addEventListener('abort', event => {
+          event.stopImmediatePropagation();
+          Reflect.set(window, 'notifyAudioAbort', () => tx.dispatchEvent(new Event('abort')));
+          resolve();
+        }, { once: true });
+        request.onsuccess = () => tx.abort();
+        return request;
+      };
+    }));
+    const savedTime = await timer.innerText();
+    await recorder.getByRole('button', { name: action, exact: true }).click();
+    await page.waitForFunction(() => (Reflect.get(window, 'latestRecorderTrack') as MediaStreamTrack).readyState === 'ended');
+    await page.evaluate(() => Reflect.get(window, 'notifyAudioAbort')());
+    await expect(recorder.getByRole('alert')).toContainText('Не удалось сохранить последнюю часть записи');
+    await expect(recorder.getByRole('status')).toHaveText('Запись на паузе');
+    await expect(timer).toHaveText(savedTime);
+    await expect(page).toHaveURL(draftUrl);
+    await expect(page.getByText('Аудиозапись сохранена, готовим материалы')).toHaveCount(0);
+    expect(requests).toBe(0);
+
+    if (action === 'Пауза') {
+      await recorder.getByRole('button', { name: 'Продолжить', exact: true }).click();
+      await expect(recorder.getByRole('alert')).toHaveCount(0);
+      await expect(timer).not.toHaveText(savedTime);
+    }
+    await recorder.getByRole('button', { name: 'Завершить', exact: true }).click();
+    await expect(page).toHaveURL(/#\/records\/.+\/summary$/);
+    await expect(page.getByTestId('player-dock')).toBeVisible();
+    await expect.poll(() => requests).toBe(1);
+  });
+}
+
 test('permission denial leaves an editable draft and permits a retry', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 900 });
   await useTestMicrophone(page, true);
@@ -879,7 +1169,8 @@ test('permission denial leaves an editable draft and permits a retry', async ({ 
   await expect(recorder.getByRole('alert')).toContainText('Доступ к микрофону отклонён');
   await expect(recorder.getByRole('timer')).toHaveText('00:00');
   await expect(recorder.getByRole('button', { name: 'Завершить', exact: true })).toBeDisabled();
-  await recorder.getByRole('textbox', { name: 'Название записи' }).fill('Черновик после ошибки');
+  const title = recorder.getByRole('textbox', { name: 'Название записи' });
+  await title.fill('Черновик после ошибки');
   await recorder.getByRole('button', { name: 'Включить микрофон' }).click();
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
   await expect(recorder.getByRole('timer')).toHaveText('00:01');
@@ -888,7 +1179,7 @@ test('permission denial leaves an editable draft and permits a retry', async ({ 
   await page.getByRole('button', { name: 'Начать заново', exact: true }).click();
   await expect(recorder.getByRole('status')).toHaveText('Идёт запись');
   await expect(recorder.getByRole('timer')).toHaveText('00:00');
-  await expect(recorder.getByRole('textbox', { name: 'Название записи' })).toHaveValue('Черновик после ошибки');
+  await expect(title).toHaveValue('Черновик после ошибки');
   await expect(recorder.getByRole('timer')).toHaveText('00:01');
   await page.getByRole('button', { name: 'Назад по истории', exact: true }).click();
   await page.getByRole('dialog', { name: 'Что сделать с записью?' })
@@ -896,6 +1187,48 @@ test('permission denial leaves an editable draft and permits a retry', async ({ 
   await expect(page.getByRole('heading', { name: 'Черновик после ошибки', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Речь не обнаружена', exact: true })).toBeVisible();
   await expect(page.getByTestId('player-dock').getByRole('button', { name: 'Воспроизвести запись' })).toBeEnabled();
+});
+
+test('HTTP 429 on summary preserves the transcript across reload and retries only the summary', async ({ page }) => {
+  test.setTimeout(50_000);
+  const transcript = 'Подписать договор в пятницу.';
+  const limit = 'Достигнут общий дневной лимит прототипа. Новые запросы будут доступны после полуночи по Москве.';
+  const result = 'Договор подпишут в пятницу.';
+  const requests: string[] = [];
+  await page.route(transcriptionRoute, route => {
+    requests.push('speech');
+    return route.fulfill({ json: { transcript } });
+  });
+  await page.route('**/api/thesis-assistant/answer', route => {
+    expect(route.request().postDataJSON().sources).toEqual([
+      expect.objectContaining({ material: 'transcript', text: transcript }),
+    ]);
+    const first = !requests.includes('summary');
+    requests.push('summary');
+    if (first) return route.fulfill({ status: 429, json: { error: limit } });
+    return route.fulfill({
+      contentType: 'application/x-ndjson',
+      body: [ { type: 'delta', text: result }, { type: 'done', recordIds: [] } ].map(event => JSON.stringify(event)).join('\n') + '\n',
+    });
+  });
+  await useTestMicrophone(page);
+  await page.goto('/?preview=1#/records');
+  await page.getByRole('button', { name: 'Записать', exact: true }).click();
+  const recorder = page.getByTestId('recorder-page');
+  await expect(recorder.getByRole('timer')).toHaveText('00:01');
+  await recorder.getByRole('button', { name: 'Пауза', exact: true }).click();
+  await expect(recorder.getByRole('log')).toHaveText(transcript);
+  await recorder.getByRole('button', { name: 'Завершить', exact: true }).click();
+  await expect(page.getByText(limit)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(limit)).toBeVisible();
+  await page.getByRole('tab', { name: /^Транскрипция/ }).click();
+  await expect(page.locator('.transcript-segment p')).toHaveText([transcript]);
+  expect(requests).toEqual(['speech', 'summary']);
+  await page.getByRole('tab', { name: /^Обзор/ }).click();
+  await page.getByRole('button', { name: 'Повторить создание резюме', exact: true }).click();
+  await expect(page.getByText(result, { exact: true })).toBeVisible();
+  expect(requests).toEqual(['speech', 'summary', 'summary']);
 });
 
 test('finishing starts recognition, shows the transcript during summary and retries only the failed stage', async ({ page }) => {

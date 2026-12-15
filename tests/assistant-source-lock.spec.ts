@@ -15,6 +15,7 @@ test('a new dialog can choose its sources until its first question', async ({ pa
   await picker.getByRole('checkbox', { name: /Проектный комитет/ }).check();
   await picker.getByRole('button', { name: 'Применить', exact: true }).click();
   await expect(sourcesButton).toHaveAccessibleName('Источники ответа: Проектный комитет');
+  await page.getByRole('textbox', { name: 'Вопрос Ассистенту' }).fill('Какие вопросы остались открытыми?');
   await page.getByRole('button', { name: 'Отправить вопрос' }).click();
   await expect(page.locator('.assistant-turn')).toHaveCount(1);
   await sourcesButton.click();
@@ -154,9 +155,16 @@ test('the record chat accepts pasted text as an attachment and retries the same 
   await expect(lastTurn.getByText('Вставленный текст.txt')).toBeVisible();
   await expect(lastTurn.getByText('Фрагменты приложенных текстов:')).toBeVisible();
   const turnCount = await chat.locator('.assistant-turn').count();
-  await lastTurn.getByRole('button', { name: 'Повторить ответ' }).click();
+  const retryAction = lastTurn.getByRole('button', { name: 'Повторить ответ' });
+  // The text starts streaming before the first answer is complete.
+  await expect(retryAction).toBeEnabled();
+  // Hold the 650 ms preparation state even on a busy machine.
+  const retryTime = Date.now();
+  await page.clock.setFixedTime(new Date(retryTime));
+  await retryAction.click();
   await expect(lastTurn.getByText('Готовим ответ…')).toBeVisible();
   await expect(chat.locator('.assistant-turn')).toHaveCount(turnCount);
+  await page.clock.setFixedTime(new Date(retryTime + 2500));
   await expect(lastTurn.getByText('Фрагменты приложенных текстов:')).toBeVisible();
 });
 
@@ -190,7 +198,8 @@ test('the composer keeps a multiline draft and supports keyboard submission and 
   await page.goto('/?preview=1#/assistant/dialog-draft');
   const question = page.getByRole('textbox', { name: 'Вопрос Ассистенту' });
   const submit = page.getByRole('button', { name: 'Отправить вопрос' });
-  await expect(question).toHaveValue('Какие вопросы остались открытыми?');
+  await expect(question).toHaveValue('');
+  await expect(submit).toBeDisabled();
   await question.fill('Какие решения приняты?');
   await question.press('End');
   await question.press('Shift+Enter');
@@ -248,10 +257,12 @@ test('the record composer keeps its source and draft when Escape stops an answer
   await question.fill('Какие решения приняты?');
   await question.press('End');
   await question.press('Shift+Enter');
-  await question.pressSequentially('Что дальше?');
+  await expect(question).toHaveValue('Какие решения приняты?\n');
+  await page.keyboard.insertText('Что дальше?');
   await expect(question).toHaveValue('Какие решения приняты?\nЧто дальше?');
   const sentQuestion = chat.getByTestId('question-bubble').filter({ hasText: 'Что дальше?' });
   await expect(sentQuestion).toHaveCount(0);
+  await page.clock.setFixedTime(new Date());
   await question.press('Enter');
   await expect(sentQuestion).toHaveText('Какие решения приняты? Что дальше?');
   await expect(chat.getByRole('status').filter({ hasText: 'Готовим ответ…' })).toBeVisible();

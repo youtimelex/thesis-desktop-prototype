@@ -66,23 +66,15 @@
  .folders-page .shared-page-header { align-items:flex-start; }
 }
 
-/* Product composition around VINi Item xs: compact list rhythm, sibling menu.
-   Record rows are 46px in dense desktop mode; 48px accommodates shared actions. */
-.compact-folder-list[data-slot="item-group"] { gap:0; width:100%; border-top:1px solid var(--vini-theme-main-border); }
-.compact-folder-row { position:relative; border-bottom:1px solid var(--vini-theme-main-border); }
-.compact-folder-row:hover,.compact-folder-row:focus-within { background:var(--vini-theme-main-surface-hover); }
-.compact-folder-open[data-slot="item"] { min-height:48px; flex-wrap:nowrap; border:0; border-radius:0; background:transparent; }
-.compact-folder-open [data-slot="item-content"] { flex:1; }
-.compact-folder-open [data-slot="item-title"] { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.compact-folder-open>:is(svg,.icon) { flex-shrink:0; color:var(--vini-theme-main-icon); }
-.compact-folder-count { flex-shrink:0; font-size:var(--vini-typography-font-size-500); color:var(--vini-theme-main-foreground-secondary); font-variant-numeric:tabular-nums; }
-.compact-folder-row--actions .compact-folder-count { margin-inline-end:40px; }
-.compact-folder-menu { position:absolute!important; inset-inline-end:28px; top:50%; transform:translateY(-50%); }
-@media(max-width:600px) {
- .compact-folder-open[data-slot="item"] { gap:var(--vini-base-spacing-300); }
- .compact-folder-count { font-size:var(--vini-typography-font-size-400); }
- .compact-folder-row--actions .compact-folder-count { margin-inline-end:36px; }
+/* The menu stays outside the folder button, including when the row wraps. */
+.compact-folder-row {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) var(--vini-base-sizing-500);
+  align-items:center;
+  gap:var(--vini-base-spacing-300);
 }
+.compact-folder-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.compact-folder-count { color:var(--vini-theme-main-foreground-secondary); font-variant-numeric:tabular-nums; }
 /* The table owns its row appearance; these rules arrange the member content. */
 .members-table-container { width:100%; max-width:100%; }
 .members-table { table-layout:fixed; width:100%; }

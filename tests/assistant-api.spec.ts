@@ -4,6 +4,32 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: true, configured: true } }));
 });
 
+test('demo opens a separate Assistant preview without forwarding the local draft', async ({ page, context }) => {
+  await context.route('**/api/thesis-assistant/status', route => route.fulfill({ json: { live: true } }));
+  await page.goto('/#/assistant/dialog-draft');
+  const draft = page.getByRole('textbox', { name: 'Вопрос Ассистенту' });
+  await draft.fill('Только в локальном диалоге');
+  await page.getByRole('button', { name: 'Модель: Демо-режим' }).click();
+  const opened = context.waitForEvent('page');
+  await page.getByRole('menuitem', { name: 'Открыть ИИ в новой вкладке' }).click();
+  const preview = await opened;
+  await expect(preview).toHaveURL('/?preview=1#/assistant/dialog-draft');
+  await expect(preview.getByRole('button', { name: 'Модель: GPT-6.2 Sol' })).toBeVisible();
+  await expect(preview.getByRole('textbox', { name: 'Вопрос Ассистенту' })).toHaveValue('');
+  await expect(draft).toHaveValue('Только в локальном диалоге');
+});
+
+test('retrying an unavailable model keeps the draft', async ({ page }) => {
+  await page.route('**/api/thesis-assistant/status', route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto('/?preview=1#/assistant/dialog-draft');
+  const draft = page.getByRole('textbox', { name: 'Вопрос Ассистенту' });
+  await draft.fill('Сколько длится пилот?');
+  await page.getByRole('button', { name: 'Модель: Модель Тезиса' }).click();
+  await page.getByRole('menuitem', { name: 'Повторить подключение' }).click();
+  await expect(page.getByRole('button', { name: 'Модель: GPT-6.2 Sol' })).toBeVisible();
+  await expect(draft).toHaveValue('Сколько длится пилот?');
+});
+
 test('published preview connects both Assistants without an access code and after reload', async ({ page }) => {
   const frontend = 'https://thesis-desktop-demo.layero.app';
   const backend = 'https://thesis-desktop-demo.vercel.app/api/thesis-assistant';
@@ -212,34 +238,67 @@ test('global reply sends only selected records and restores an expanded source l
   await expect(source).toBeFocused();
 });
 
+async function useTestMicrophone(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      await context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const destination = context.createMediaStreamDestination();
+      gain.gain.value = 0.03;
+      oscillator.connect(gain).connect(destination);
+      oscillator.start();
+      const track = destination.stream.getAudioTracks()[0];
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        stop();
+        if (context.state !== 'closed') {
+          oscillator.stop();
+          void context.close();
+        }
+      };
+      Object.assign(window, { thesisTestTrack: track, thesisTestGain: gain.gain });
+      return destination.stream;
+    };
+  });
+}
+
 for (const [surface, path] of [
   ['record', '/records/team-sync/assistant?area=project'],
   ['global', '/assistant/dialog-draft'],
 ]) {
+  test(`${surface} Assistant preserves the draft when dictation returns no speech and accepts a retry`, async ({ page }) => {
+    await useTestMicrophone(page);
+    let attempts = 0;
+    await page.route('**/api/thesis-assistant/transcribe', route => ++attempts === 1
+      ? route.fulfill({ status: 422, json: { error: 'Речь не распознана. Попробуйте ещё раз.' } })
+      : route.fulfill({ json: { transcript: 'Что решили?' } }));
+    await page.goto(`/?preview=1#${path}`);
+    await expect(page.getByRole('button', { name: 'Модель: GPT-6.2 Sol' })).toBeVisible();
+    const question = page.getByRole('textbox', { name: 'Вопрос Ассистенту' });
+    const draft = surface === 'global' ? 'Мой вопрос' : '';
+    await question.fill(draft);
+    const dictate = async () => {
+      await page.getByRole('button', { name: 'Голосовой ввод' }).click();
+      await expect(page.locator('.assistant-composer').getByRole('timer')).toHaveText(/0:01/);
+      await page.getByRole('button', { name: 'Завершить диктовку', exact: true }).click();
+    };
+    await dictate();
+    await expect(page.getByText('Не удалось разобрать речь. Повторите диктовку.').first()).toBeVisible();
+    await expect(page.locator('.conversation-panel').getByRole('alert')).toHaveCount(0);
+    await expect(question).toHaveValue(draft);
+    await expect(question).toBeFocused();
+    await expect(page.getByText('Не удалось разобрать речь. Повторите диктовку.').first()).toBeHidden({ timeout: 6500 });
+    await dictate();
+    await expect(question).toHaveValue(draft ? draft + '\nЧто решили?' : 'Что решили?');
+    expect(attempts).toBe(2);
+  });
+
   test(`${surface} Assistant shows the microphone samples and inserts speech into the draft`, async ({ page }) => {
-    await page.addInitScript(() => {
-      navigator.mediaDevices.getUserMedia = async () => {
-        const context = new AudioContext();
-        await context.resume();
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        const destination = context.createMediaStreamDestination();
-        gain.gain.value = 0.03;
-        oscillator.connect(gain).connect(destination);
-        oscillator.start();
-        const track = destination.stream.getAudioTracks()[0];
-        const stop = track.stop.bind(track);
-        track.stop = () => {
-          stop();
-          if (context.state !== 'closed') {
-            oscillator.stop();
-            void context.close();
-          }
-        };
-        Object.assign(window, { thesisTestTrack: track });
-        return destination.stream;
-      };
-    });
+    await page.setViewportSize({ width: 1179, height: 934 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await useTestMicrophone(page);
     await page.route('**/api/thesis-assistant/transcribe', route => {
       expect(route.request().headers()['content-type']).toMatch(/^audio\//);
       expect(route.request().postDataBuffer()?.length).toBeGreaterThan(0);
@@ -257,10 +316,21 @@ for (const [surface, path] of [
     const waveform = composer.locator('[data-slot="live-waveform"][data-state="active"]');
     await expect(waveform).toBeVisible();
     const bars = waveform.locator('[data-slot="waveform-bar"]');
+    // A sine wave with a peak of 0.03 has RMS 0.03 / √2 and a normalized bar height of ~0.43.
     await expect.poll(() => bars.evaluateAll(nodes => {
       const values = nodes.map(node => Number((node as HTMLElement).style.getPropertyValue('--waveform-scale')));
-      return values.length > 1 && values[0] < 0.1 && values.at(-1)! > 0.45;
+      return values.length > 1 && values[0] < 0.1 && Math.abs(values.at(-1)! - 0.43) < 0.04;
     })).toBe(true);
+    await page.evaluate(() => { Reflect.get(window, 'thesisTestGain').value = 0.2; });
+    await expect.poll(() => bars.last().evaluate(node =>
+      Number((node as HTMLElement).style.getPropertyValue('--waveform-scale')))).toBeGreaterThan(0.65);
+    // Continuous input must eventually reach the left edge, including on wide composers.
+    await expect.poll(() => waveform.evaluate(root => {
+      const track = root.getBoundingClientRect();
+      const visible = Array.from(root.querySelectorAll('[data-slot="waveform-bar"]'), bar => bar.getBoundingClientRect())
+        .filter(bar => bar.left >= track.left && bar.right <= track.right);
+      return visible.filter(bar => bar.height > track.height / 2).length / visible.length;
+    }), { timeout: 20_000 }).toBe(1);
     await composer.getByRole('button', { name: 'Завершить диктовку', exact: true }).click();
     expect(await page.evaluate(() => Reflect.get(window, 'thesisTestTrack').readyState)).toBe('ended');
     await expect(question).toHaveValue('Уточните\nСколько длится пилот?');

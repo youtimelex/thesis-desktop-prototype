@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './acceptance-test.ts';
 
 test('compact workspace rows expose the facts hidden from table columns', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 850 });

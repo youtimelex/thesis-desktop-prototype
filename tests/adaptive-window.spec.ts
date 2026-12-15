@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './acceptance-test.ts';
 
 // Separate browser contexts and preview mode keep the user's stored data untouched.
 test('the record player spans the workspace at desktop and compact widths', async ({ page }) => {

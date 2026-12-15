@@ -7,34 +7,133 @@
   margin: 0;
 }
 
-.dictaphone-layout { container-type: inline-size; }
-.dictaphone-layout .recorder-signal { margin-block: var(--vini-base-spacing-500); }
-.dictaphone-layout .recorder-caption { text-align: center; }
-.dictaphone-layout .recorder-card > .recorder-fields {
+.dictaphone-layout {
+  --dictaphone-gutter: clamp(var(--vini-base-spacing-400), 3cqi, var(--vini-base-spacing-700));
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 21rem;
+  container: dictaphone / inline-size;
+}
+.dictaphone-header,
+.recorder-transcript,
+.dictaphone-dock {
+  inline-size: calc(min(100%, 800px) - 2 * var(--dictaphone-gutter));
+  margin-inline: auto;
+}
+.dictaphone-header {
+  flex: none;
+  padding-block: clamp(var(--vini-base-spacing-400), 3vh, var(--vini-base-spacing-700));
+}
+.dictaphone-heading {
   display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
-  align-items: start;
-  width: 100%;
-  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--vini-base-spacing-300);
+}
+.dictaphone-destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vini-base-spacing-200);
+}
+.dictaphone-space-trigger,
+.dictaphone-folder {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.dictaphone-space-picker[data-slot="combobox-content"] {
+  inline-size: min(20rem, var(--available-width, calc(100vw - 2rem)));
+}
+.dictaphone-header .recorder-error { max-inline-size: none; }
+.dictaphone-body {
+  --dictaphone-dock-height: 0px;
+  --dictaphone-fade-height: var(--vini-base-spacing-700);
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-block-size: 0;
+}
+.dictaphone-footer {
+  position: relative;
+  z-index: 1;
+  grid-area: 2 / 1;
+  padding-block-end: var(--vini-base-spacing-500);
+  pointer-events: none;
+}
+.dictaphone-footer::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--dictaphone-fade-height)) 0 0;
+  background: linear-gradient(to bottom, transparent, var(--main-base) var(--dictaphone-fade-height));
+}
+.dictaphone-dock {
+  pointer-events: auto;
+}
+.dictaphone-dock-content {
+  display: grid;
+  gap: var(--vini-base-spacing-300);
+}
+.dictaphone-monitor {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--vini-base-spacing-400);
-  margin-block-start: var(--vini-base-spacing-700);
 }
-.dictaphone-layout .recorder-fields > * { min-width: 0; }
+.dictaphone-timer { font-variant-numeric: tabular-nums; }
+.dictaphone-monitor .recording-status > i { flex: none; }
+.dictaphone-monitor .recorder-signal {
+  block-size: auto;
+  margin: 0;
+  max-inline-size: none;
+}
+.dictaphone-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--vini-base-spacing-500);
+}
+.dictaphone-actions .dictaphone-buttons {
+  display: flex;
+  gap: var(--vini-base-spacing-200);
+  margin-block-start: 0;
+}
+.dictaphone-microphone {
+  justify-self: end;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.dictaphone-microphone > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .recorder-transcript {
-  width: 100%;
-  margin-block-start: var(--vini-base-spacing-700);
-  padding-block: var(--vini-base-spacing-500);
-  border-block: 1px solid var(--main-border);
+  grid-area: 1 / 1 / 3;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 5rem;
+  padding-block: var(--vini-base-spacing-400);
 }
-.recorder-transcript-scroll { height: 6.5rem; }
+.recorder-transcript-scroll { flex: 1 1 0; min-block-size: 0; }
+.recorder-transcript-viewport {
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
 .recorder-transcript-viewport[data-overflow-y-start] {
   mask-image: linear-gradient(transparent, black var(--vini-base-spacing-500));
+}
+.recorder-transcript-tail {
+  block-size: calc(var(--dictaphone-dock-height) + var(--dictaphone-fade-height));
+}
+.recorder-transcript-error {
+  margin-block-end: calc(var(--dictaphone-dock-height) + var(--dictaphone-fade-height));
 }
 .recorder-transcript-lines { padding-inline-end: var(--vini-base-spacing-500); overflow-wrap: anywhere; }
 .recorder-transcript-lines p, .recorder-transcript-hint { margin: 0; }
 .recorder-transcript-lines p + p { margin-block-start: var(--vini-base-spacing-200); }
 .recorder-transcript-hint, .recorder-transcript-error, .recorder-transcript-partial { color: var(--main-foreground-secondary); }
-.recorder-transcript-error { display: flex; gap: var(--vini-base-spacing-300); align-items: center; }
+.recorder-transcript-error { display: flex; gap: var(--vini-base-spacing-300); align-items: center; margin-block-start: var(--vini-base-spacing-300); }
 @media (prefers-reduced-motion: no-preference) {
   .recorder-caption-letter {
     animation: recorder-caption-fade var(--vini-base-motion-duration-120) var(--vini-base-motion-easing-ease-out);
@@ -44,10 +143,10 @@
     to { opacity: 1; }
   }
 }
-@container (max-width: 580px) {
-  .dictaphone-layout .recorder-card > .recorder-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dictaphone-layout .recorder-fields > :first-child { grid-column: 1 / -1; }
+@container dictaphone (max-width: 380px) {
+  .dictaphone-monitor { gap: var(--vini-base-spacing-200); }
 }
-@container (max-width: 340px) {
-  .dictaphone-layout .recorder-card > .recorder-fields { grid-template-columns: minmax(0, 1fr); }
+@container dictaphone (max-width: 290px) {
+  .dictaphone-monitor { grid-template-columns: minmax(0, 1fr) auto; }
+  .dictaphone-monitor .recording-status { grid-column: 1 / -1; }
 }

@@ -2,7 +2,7 @@ import { WorkspacePinMenuItem } from './WorkspacePinMenuItem.tsx';
 import { canManageInvitationDrafts } from './model.ts';
 import {WorkspaceRenameMenuItem,WorkspaceRenameDialog} from './WorkspaceRename.tsx';
 import {PageHeader, PanelHeader} from './PageHeader.tsx';
-import { Badge as VBadge, Button as VButton, ToggleGroup, ToggleGroupItem, InputGroup, InputGroupInput, InputGroupAddon, InputGroupButton, Kbd, KbdGroup, Item, Loader, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, DropdownMenuRadioGroup, DropdownMenuRadioItem, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
+import { Badge as VBadge, Button as VButton, ToggleGroup, ToggleGroupItem, InputGroup, InputGroupInput, InputGroupAddon, InputGroupButton, Item, ItemMedia, Loader, Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty, DropdownMenuRadioGroup, DropdownMenuRadioItem, TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
 import { Input } from '@vini-ds/ui';
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { areaAvailable, areaName, areaRecordCount, countFilters, dateLabel, DEFAULT_FILTERS, filterDrafts, filterMeetings, filterRecords, formatDuration, formatTime, isCreatedWorkspace, meetingDuration, meetingLabel, pluralConnections, pluralDrafts, pluralRecords, SOURCE_NAMES, statusPresentation, workspaceList } from './model.ts';
@@ -11,7 +11,7 @@ import { usePlayback } from './playback.tsx';
 import { RecordMenu } from './record-actions.tsx';
 import { RecordingAction } from './RecordingAction.tsx';
 import { useStore } from './store.tsx';
-import { AreaPicker, Avatar, Badge, Button, Confirm, Empty, Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, Modal, Select } from './ui.tsx';
+import { AreaPicker, Avatar, Badge, Button, Confirm, Empty, Icon, IconButton, KeyboardShortcut, shortcutKeys, shortcutDescription, Menu, MenuItem, MenuLabel, MenuSeparator, Modal, Select } from './ui.tsx';
 import type { Draft, Filters, ListScope, Meeting, Recording } from './types.ts';
 import './filter-dialog.css';
 import './quick-filter.css';
@@ -20,8 +20,8 @@ function LibraryTooltip({ label, trigger }: { label: string; trigger: ReactEleme
   return <TooltipProvider><Tooltip><TooltipTrigger render={trigger}/><TooltipContent>{label}</TooltipContent></Tooltip></TooltipProvider>;
 }
 
-const ImportDialog = lazy(() => import('./creation.tsx').then(m => ({ default: m.ImportDialog })));
-const MeetingDialog = lazy(() => import('./creation.tsx').then(m => ({ default: m.MeetingDialog })));
+const ImportDialog = lazy(() => import('./creationDialogs.tsx').then(m => ({ default: m.ImportDialog })));
+const MeetingDialog = lazy(() => import('./creationDialogs.tsx').then(m => ({ default: m.MeetingDialog })));
 
 export function AddMenu({ areaId = 'personal' }: { areaId?: string }) {
   const [dialog, setDialog] = useState<'import' | 'meeting' | null>(null);
@@ -92,8 +92,7 @@ export default function Library({ scope, searchMode = false }: { scope: ListScop
   const searchScope = scope.kind === 'folder' ? `папка «${title}» · ${areaName(scope.areaId, state)}` : scope.kind === 'area' ? areaName(scope.areaId, state) : filters.areaId !== 'all' ? `Все записи · ${areaName(filters.areaId, state)}` : 'Все записи';
   const searchScopeLabel = `${searchScope}${filteredFolderName ? ` · папка «${filteredFolderName}»` : ''}`;
   const assistantDescription = `Новый диалог по папке «${title}»`;
-  const searchInput = <InputGroupInput disabled={controlsDisabled} data-vini-input="true" showStartIcon={false} showEndIcon={false} ref={searchRef} id="library-search" type="search" aria-label={`Поиск: ${searchScopeLabel}`} aria-describedby="library-search-scope" placeholder="Название, дата" value={filters.query} onChange={e=>update({query:e.target.value})}/>;
-  const macKeyboard = /Mac|iPhone|iPad/.test(navigator.platform);
+  const searchInput = <InputGroupInput disabled={controlsDisabled} data-vini-input="true" showStartIcon={false} showEndIcon={false} ref={searchRef} id="library-search" type="search" aria-label={`Поиск: ${searchScopeLabel}`} aria-keyshortcuts={controlsDisabled ? undefined : shortcutKeys('K')} aria-describedby="library-search-scope" placeholder="Название, дата" value={filters.query} onChange={e=>update({query:e.target.value})}/>;
   // Keep the input group's layout intact; its disabled input cannot receive focus or hover.
   const searchGroup = <InputGroup className="library-search-group" role={controlsDisabled ? 'group' : undefined}
     tabIndex={controlsDisabled ? 0 : undefined} aria-label={controlsDisabled ? `Поиск недоступен: ${searchScopeLabel}` : undefined}
@@ -103,10 +102,7 @@ export default function Library({ scope, searchMode = false }: { scope: ListScop
     <InputGroupAddon align="inline-end">
       {filters.query
         ? <InputGroupButton iconOnly aria-label="Очистить поиск" onClick={()=>{update({query:''});searchRef.current?.focus();}}><Icon name="close"/></InputGroupButton>
-        : <KbdGroup aria-label={macKeyboard ? 'Command + K' : 'Control + K'}>
-          <Kbd aria-hidden="true"><span className="library-shortcut-label">{macKeyboard ? '⌘' : 'Ctrl'}</span></Kbd>
-          <Kbd aria-hidden="true"><span className="library-shortcut-label">K</span></Kbd>
-        </KbdGroup>}
+        : <KeyboardShortcut letter="K"/>}
     </InputGroupAddon>
   </InputGroup>;
   const moveListFocus = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -141,7 +137,7 @@ export default function Library({ scope, searchMode = false }: { scope: ListScop
         </div><div className="control-divider" />
         
       </div>
-      <span className="sr-only" id="library-search-scope">Поиск в: {searchScopeLabel}{countFilters(filters) > 0 ? ' · с выбранными фильтрами' : ''}</span>
+      <span className="sr-only" id="library-search-scope">Поиск в: {searchScopeLabel}{countFilters(filters) > 0 ? ' · с выбранными фильтрами' : ''}{!controlsDisabled && `. ${shortcutDescription('K')}`}</span>
       <span className="sr-only" role="status">{hasFilters ? resultsLabel : ''}</span>
     </PanelHeader>
     <div className="page-scroll library-page" ref={scrollRef} onScroll={e => updateList(scope, { scroll: e.currentTarget.scrollTop }, searchMode)} data-testid="library-page">
@@ -167,7 +163,12 @@ function AreaCell({ id }: { id: string | null }) { const { state } = useStore();
 function CompactRowContent({ title, status, tone = 'neutral', areaId, scoped, date, duration }: { title: string; status?: string; tone?: string; areaId: string | null; scoped: boolean; date: string; duration: string }) {
   const shortStatus = status?.replace('Черновик · продолжить', 'Черновик').replace('Распознаём речь', 'Распознаём').replace('Не удалось отправить запись', 'Ошибка отправки').replace('Не удалось создать резюме', 'Ошибка резюме').replace('Не удалось распознать речь', 'Ошибка распознавания').replace('Не удалось определить спикеров', 'Ошибка спикеров');
   const shortDate = date.replace(/(января|февраля|марта|апреля|августа|сентября|октября|ноября|декабря)/g, month => month.slice(0,3));
-  return <span className="compact-row-body compact-row-content"><span className="compact-row-top"><LibraryTooltip label={title} trigger={<strong>{title}</strong>}/></span><span className="compact-row-details">{(status || !scoped) && <span className="compact-row-meta vini-text-body-regular-500">{status && <LibraryTooltip label={status} trigger={<span className={`row-kind text-${tone}`}><span className="row-full-label">{status}</span><span className="row-short-label">{shortStatus}</span></span>}/>}{status && !scoped && <i aria-hidden="true"/>}{!scoped && <AreaCell id={areaId} />}</span>}<span className="compact-row-time vini-text-body-regular-500"><LibraryTooltip label={date} trigger={<span className="row-date"><span className="row-full-label">{date}</span><span className="row-short-label">{shortDate}</span></span>}/><i aria-hidden="true"/><span className="row-duration">{duration}</span></span></span></span>;
+  return <span className="compact-row-body compact-row-content"><span className="compact-row-top"><LibraryTooltip label={title} trigger={<strong className="vini-text-desktop-body-regular-500">{title}</strong>}/></span><span className="compact-row-details">{(status || !scoped) && <span className="compact-row-meta vini-text-desktop-body-regular-500">{status && <LibraryTooltip label={status} trigger={<span className={`row-kind text-${tone}`}><span className="row-full-label">{status}</span><span className="row-short-label">{shortStatus}</span></span>}/>}{status && !scoped && <i aria-hidden="true"/>}{!scoped && <AreaCell id={areaId} />}</span>}<span className="compact-row-time vini-text-desktop-body-regular-500"><LibraryTooltip label={date} trigger={<span className="row-date"><span className="row-full-label">{date}</span><span className="row-short-label">{shortDate}</span></span>}/><i aria-hidden="true"/><span className="row-duration">{duration}</span></span></span></span>;
+}
+// Keep the accessible name in the same order as the visible row at every width.
+function RowDetails({ source, date, detail }: { source: string; date: string; detail?: string }) {
+  const time = new Date(date).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return <span className="sr-only">. {source}, {time}{detail && `. ${detail}`}</span>;
 }
 function RecordRow({ record, scope, searchMode }: { record: Recording; scope: ListScope; searchMode: boolean }) {
   const { state } = useStore(); const { route, openRecord, closeRecord } = useNav();
@@ -177,22 +178,40 @@ function RecordRow({ record, scope, searchMode }: { record: Recording; scope: Li
   const statusTone = status.tone === 'accent' ? 'accent-primary' : status.tone;
   const ordinary = record.status === 'ready' && !record.operation && !record.noSpeech;
   const statusText = `${status.label}${status.percent !== undefined ? ` · ${status.percent}%` : ''}`;
-  return <Item className={`record-row${selected ? ' is-selected' : ''}`} data-testid={`record-row-${record.id}`}><button className="record-row-open" aria-current={selected ? 'true' : undefined} onClick={() => openRecord(record.id, scope, searchMode)} aria-label={`${record.title}, ${SOURCE_NAMES[record.source]}, ${!scoped ? `${areaName(record.areaId, state)}, ` : ''}${dateLabel(record.createdAt)}, ${formatDuration(record.duration)}, ${statusText}`}>
-    <RecordSource record={record}/><CompactRowContent title={record.title} status={ordinary ? undefined : statusText} tone={statusTone} areaId={record.areaId} scoped={scoped} date={dateLabel(record.createdAt, false)} duration={formatDuration(record.duration)}/>
-  </button><span className="row-actions"><RecordMenu record={record} onDelete={() => closeRecord(record.id)} /></span></Item>;
+  return <div className={`record-row${selected ? ' is-selected' : ''}`} data-testid={`record-row-${record.id}`}>
+    <Item size="xs" variant={selected ? 'muted' : 'default'} render={<button type="button" />} className="record-row-open" aria-current={selected ? 'true' : undefined} onClick={() => openRecord(record.id, scope, searchMode)}>
+      <ItemMedia><RecordSource record={record}/></ItemMedia>
+      <CompactRowContent title={record.title} status={ordinary ? undefined : statusText} tone={statusTone} areaId={record.areaId} scoped={scoped} date={dateLabel(record.createdAt, false)} duration={formatDuration(record.duration)}/>
+      <RowDetails source={SOURCE_NAMES[record.source]} date={record.createdAt} detail={ordinary ? statusText : undefined}/>
+    </Item>
+    <span className="row-actions"><RecordMenu record={record} onDelete={() => closeRecord(record.id)} /></span>
+  </div>;
 }
-export function RecordSource({record, size = 19}:{record:Recording; size?: 19 | 24}) {
+export function RecordSource({record, size = 20}:{record:Recording; size?: 20 | 24}) {
  const {state}=useStore();const status=statusPresentation(record,state.settings);const ordinary=record.status==='ready'&&!record.operation&&!record.noSpeech;
- return <LibraryTooltip label={SOURCE_NAMES[record.source]} trigger={<span className={`row-source${!ordinary?` row-source--${status.tone}`:''}`} aria-hidden="true">{status.tone==='accent'?<Loader aria-hidden="true" size={size === 24 ? '24' : '20'}/>:<span className="material-symbols-rounded" style={{fontSize:size,lineHeight:1}}>{record.source==='file'?'upload_file':record.source==='microphone'?'graphic_eq':'videocam'}</span>}</span>}/>;
+ return <LibraryTooltip label={SOURCE_NAMES[record.source]} trigger={<span className={`row-source${!ordinary?` row-source--${status.tone}`:''}`} aria-hidden="true">{status.tone==='accent'?<Loader aria-hidden="true" size={size === 24 ? '24' : '20'}/>:<Icon name={record.source === 'file' ? 'upload' : record.source === 'microphone' ? 'waveform' : 'conference'} size={size}/>}</span>}/>;
 }
 function DraftRow({ draft, scoped, onDelete }: { draft: Draft; scoped: boolean; onDelete: () => void }) {
   const { go } = useNav(); const { state } = useStore(); const { pause } = usePlayback();
   const status = draft.paused ? 'Черновик · продолжить' : 'Идёт запись';
-  return <Item className="record-row record-row--draft" data-testid={`draft-row-${draft.id}`}><button className="record-row-open" onClick={() => { pause(); go({ page: 'recorder', id: draft.id }); }} aria-label={`${draft.title}, Диктофон, ${status}, ${dateLabel(draft.createdAt)}, ${formatTime(draft.seconds)}. Видно только вам. Место отправки: ${areaName(draft.areaId, state)}`}><LibraryTooltip label="Диктофон" trigger={<span className="row-source" aria-hidden="true"><span className="material-symbols-rounded" style={{fontSize:19,lineHeight:1}}>graphic_eq</span></span>}/><CompactRowContent title={draft.title} status={status} tone="warning" areaId="personal" scoped={scoped} date={dateLabel(draft.createdAt, false)} duration={formatTime(draft.seconds)}/></button><span className="row-actions"><IconButton icon="delete" label={`Удалить черновик: ${draft.title}`} onClick={onDelete} /></span></Item>;
+  return <div className="record-row record-row--draft" data-testid={`draft-row-${draft.id}`}>
+    <Item size="xs" render={<button type="button" />} className="record-row-open" onClick={() => { pause(); go({ page: 'recorder', id: draft.id }); }}>
+      <ItemMedia><LibraryTooltip label="Диктофон" trigger={<span className="row-source" aria-hidden="true"><Icon name="waveform"/></span>}/></ItemMedia>
+      <CompactRowContent title={draft.title} status={status} tone="warning" areaId="personal" scoped={scoped} date={dateLabel(draft.createdAt, false)} duration={formatTime(draft.seconds)}/>
+      <RowDetails source="Диктофон" date={draft.createdAt} detail={`Видно только вам. Место отправки: ${areaName(draft.areaId, state)}`}/>
+    </Item>
+    <span className="row-actions"><IconButton icon="delete" label={`Удалить черновик: ${draft.title}`} onClick={onDelete} /></span>
+  </div>;
 }
 function MeetingRow({ meeting, scoped }: { meeting: Meeting; scoped: boolean }) {
   const { state } = useStore(); const { go } = useNav(); const offline = state.settings.network === 'offline';
   const status = meetingLabel(meeting, offline); const date = new Date(meeting.startedAt).toISOString();
   const duration = meeting.stage === 'recording' ? offline ? '—:—' : formatTime(meetingDuration(meeting, Date.now())) : '—';
-  return <Item className="record-row" data-testid={`meeting-row-${meeting.id}`}><button className="record-row-open" onClick={() => go({ page: 'meeting', id: meeting.id })} aria-label={`${meeting.title}, ВКС, ${status}, ${!scoped ? `${areaName(meeting.areaId, state)}, ` : ''}${dateLabel(date)}, ${duration}`}><LibraryTooltip label="ВКС" trigger={<span className={`row-source row-source--${meeting.stage === 'error' ? 'danger' : 'accent'}`} aria-hidden="true"><span className="material-symbols-rounded" style={{fontSize:19,lineHeight:1}}>videocam</span></span>}/><CompactRowContent title={meeting.title} status={status} tone={meeting.stage === 'error' || meeting.stage === 'recording' && !meeting.pausedAt ? 'danger' : 'accent'} areaId={meeting.areaId} scoped={scoped} date={dateLabel(date, false)} duration={duration}/></button></Item>;
+  return <div className="record-row" data-testid={`meeting-row-${meeting.id}`}>
+    <Item size="xs" render={<button type="button" />} className="record-row-open" onClick={() => go({ page: 'meeting', id: meeting.id })}>
+      <ItemMedia><LibraryTooltip label="ВКС" trigger={<span className={`row-source row-source--${meeting.stage === 'error' ? 'danger' : 'accent'}`} aria-hidden="true"><Icon name="conference"/></span>}/></ItemMedia>
+      <CompactRowContent title={meeting.title} status={status} tone={meeting.stage === 'error' || meeting.stage === 'recording' && !meeting.pausedAt ? 'danger' : 'accent'} areaId={meeting.areaId} scoped={scoped} date={dateLabel(date, false)} duration={duration}/>
+      <RowDetails source="ВКС" date={date}/>
+    </Item>
+  </div>;
 }

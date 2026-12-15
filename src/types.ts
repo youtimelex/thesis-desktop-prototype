@@ -1,5 +1,5 @@
 export type Source = 'microphone' | 'file' | 'conference';
-export type RecordStatus = 'ready' | 'processing' | 'uploading' | 'local' | 'upload-error' | 'processing-error';
+export type RecordStatus = 'demo-import' | 'ready' | 'processing' | 'uploading' | 'local' | 'upload-error' | 'processing-error';
 export type Operation = 'reprocess' | 'summary' | 'speakers';
 export type Phase = 'transcription' | 'summary' | 'speakers';
 export type TranscriptWord = { from: number; to: number; start: number; end: number };
@@ -41,7 +41,7 @@ export type Recording = {
   audioId?: string;
 };
 export type DraftTranscript = { chunks: number; seconds: number; segments: Segment[] };
-export type Draft = { id: string; title: string; seconds: number; paused: boolean; createdAt: string; areaId: string; server: string; folderId?: string | null; capture?: true; liveTranscript?: DraftTranscript };
+export type Draft = { id: string; title: string; seconds: number; paused: boolean; createdAt: string; areaId: string; server: string; folderId?: string | null; capture?: true; microphoneId?: string; microphoneLabel?: string; liveTranscript?: DraftTranscript };
 export type Workspace = { id: string; name: string; description: string; color: string; members: { name: string; role: string; email: string }[] };
 export type WorkspaceInvitationDraft = { email: string; name: string; status: 'not-sent' };
 export type CreatedWorkspace = Workspace & { server: string; owner: string; invitationDrafts?: WorkspaceInvitationDraft[] };

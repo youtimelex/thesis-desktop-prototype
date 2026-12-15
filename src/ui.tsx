@@ -1,4 +1,4 @@
-import { Avatar as VAvatar, AvatarFallback, Empty as VEmpty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from '@vini-ds/ui';
+import { Avatar as VAvatar, AvatarFallback, Empty as VEmpty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent, Kbd, KbdGroup } from '@vini-ds/ui';
 import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty } from '@vini-ds/ui';
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@vini-ds/ui';
 import { Field as VField, FieldLabel, FieldDescription, FieldError, Button as VButton, Select as VSelect, Switch as VSwitch, Badge as VBadge, Dialog as VDialog, DialogPortal, DialogBackdrop, DialogViewport, DialogPopup, DialogClose, DialogTitle, DialogDescription, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@vini-ds/ui';
@@ -6,17 +6,21 @@ import type { DialogPopupProps } from '@vini-ds/ui';
 import { Children, cloneElement, isValidElement, useId, forwardRef, lazy, Suspense, type ButtonHTMLAttributes, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { areaName, isCreatedWorkspace, workspaceList } from './model.ts';
 import { useStore } from './store.tsx';
+import { usePrimaryActionVariant } from './appearance.tsx';
 
 const MarkdownContent = lazy(() => import('./MarkdownContent.tsx'));
 
 // These ligatures are present in the Material Symbols Rounded font shipped by VINi.
 const icons = { pin: 'push_pin', download: 'download', panel: 'left_panel_close', arrowLeft: 'arrow_back', arrowRight: 'arrow_forward', rewind: 'replay', forward: 'refresh', sort: 'swap_vert', bell: 'notifications', organization: 'apartment', down: 'keyboard_arrow_down', right: 'chevron_right', up: 'keyboard_arrow_up', chat: 'chat_bubble_outline', check: 'check', success: 'check_circle', spinner: 'progress_activity', clock: 'schedule', upload: 'upload_file', cloudUpload: 'cloud_upload', cloud: 'cloud_done', offline: 'cloud_off', copy: 'content_copy', expand: 'open_in_full', database: 'database', more: 'more_horiz', moreVertical: 'more_vert', file: 'description', folder: 'folder_open', settings: 'settings', home: 'home', info: 'info', link: 'link', share: 'ios_share', list: 'list', listAlt: 'list_alt', sensorDoor: 'sensor_door', lock: 'lock', improve: 'auto_fix_high', search: 'search', microphone: 'mic', send: 'send', pause: 'pause', edit: 'edit', play: 'play_arrow', plus: 'add', shield: 'verified_user', logout: 'logout', filters: 'tune', sparkle: 'auto_awesome', stop: 'stop', delete: 'delete', user: 'person', users: 'groups', conference: 'videocam', warning: 'error', waveform: 'graphic_eq', wifi: 'wifi', close: 'close' } as const;
 export type IconName = keyof typeof icons;
-export function Icon({ name, size = 20, className = '', weight = 'regular', alert = false }: { name: IconName; size?: number; className?: string; weight?: 'regular' | 'bold' | 'fill' | 'light'; alert?: boolean }) { const style = { '--thesis-icon-size': `${size}px`, fontVariationSettings: `"FILL" ${weight === 'fill' ? 1 : 0}, "wght" ${weight === 'bold' ? 700 : weight === 'light' ? 300 : 400}, "GRAD" var(--_vini-icon-grade, 0)` } as CSSProperties; return <span className={`material-symbols-rounded icon ${className}`} data-icon={alert ? 'alert' : ''} data-sidebar-icon="" aria-hidden="true" style={style}>{icons[name]}</span>; }
+export function Icon({ name, size = 20, className = '', weight = 'regular', alert = false }: { name: IconName; size?: number | string; className?: string; weight?: 'regular' | 'bold' | 'fill' | 'light'; alert?: boolean }) { const style = { '--thesis-icon-size': typeof size === 'number' ? `${size}px` : size, fontVariationSettings: `"FILL" ${weight === 'fill' ? 1 : 0}, "wght" ${weight === 'bold' ? 700 : weight === 'light' ? 300 : 400}, "GRAD" var(--_vini-icon-grade, 0)` } as CSSProperties; return <span className={`material-symbols-rounded icon ${className}`} data-icon={alert ? 'alert' : ''} data-sidebar-icon="" aria-hidden="true" style={style}>{icons[name]}</span>; }
 
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'record'; icon?: IconName; small?: boolean; state?: 'normal' | 'progress' };
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = 'secondary', icon, small, className = '', children, type = 'button', ...props }, ref) {
-  return <VButton ref={ref} type={type} size={small ? '400' : '500'} variant={variant === 'ghost' ? 'text' : variant === 'secondary' ? 'secondary' : 'primary'} color={variant === 'record' || variant === 'danger' ? 'error' : variant === 'primary' ? 'accent' : 'main'} className={className} startIcon={icon ? <Icon name={icon} size={18}/> : undefined} {...props}>{children}</VButton>;
+  const primary = usePrimaryActionVariant();
+  const errorColor = variant === 'record' || variant === 'danger';
+  const style = errorColor ? 'primary' : variant === 'ghost' ? 'text' : variant === 'primary' ? primary : 'secondary';
+  return <VButton ref={ref} type={type} size={small ? '400' : '500'} variant={style} color={errorColor ? 'error' : 'main'} className={className} startIcon={icon ? <Icon name={icon} size={18}/> : undefined} {...props}>{children}</VButton>;
 });
 export const IconButton = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> & { icon: IconName; label: string; small?: boolean }>(function IconButton({ icon, label, small, className = '', ...props }, ref) {
   const hasTitle = Object.prototype.hasOwnProperty.call(props, 'title');
@@ -47,7 +51,7 @@ export function Select({ label, value, options, onChange, className = '', disabl
 
 export function Modal({ open, onClose, title, description, children, footer, finalFocus, className = '', wide = false }: { open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; footer?: ReactNode; finalFocus?: DialogPopupProps['finalFocus']; className?: string; wide?: boolean }) {
   return <VDialog open={open} onOpenChange={value => { if (!value) onClose(); }}><DialogPortal><DialogBackdrop className="modal-overlay" /><DialogViewport><DialogPopup finalFocus={finalFocus} className={`modal ${wide ? 'modal--wide' : ''} ${className}`}>
-    <div className="modal-heading"><div><DialogTitle className="modal-title">{title}</DialogTitle>{description ? <DialogDescription className="modal-description">{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}</div><DialogClose render={<IconButton icon="close" label="Закрыть" />} /></div>
+    <div className="modal-heading"><div><DialogTitle className="modal-title vini-text-desktop-headline-medium-800">{title}</DialogTitle>{description ? <DialogDescription className="modal-description vini-text-desktop-body-regular-400">{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}</div><DialogClose render={<IconButton icon="close" label="Закрыть" />} /></div>
     <div className="modal-body">{children}</div>{footer}
   </DialogPopup></DialogViewport></DialogPortal></VDialog>;
 }
@@ -62,7 +66,21 @@ export function Field({ label, hint, error, children, optional = false }: { labe
 export function Toggle({ title, description, checked, onChange, disabled = false }: { title: string; description: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) { const descriptionId = useId(); return <div className="toggle-row"><div><strong>{title}</strong><p id={descriptionId}>{description}</p></div><VSwitch aria-label={title} aria-describedby={descriptionId} checked={checked} disabled={disabled} onCheckedChange={onChange}/></div>; }
 export function Badge({ children, tone = 'neutral', dot = false, icon }: { children: ReactNode; tone?: string; dot?: boolean; icon?: IconName }) { return <VBadge variant="secondary" color={tone === "danger" ? "error" : tone === "accent" ? "accent" : tone === "success" || tone === "warning" ? tone : "main"}>{icon && <Icon name={icon} size={14} />}{children}</VBadge>; }
 export function Avatar({ name, size = 'normal', color }: { name: string; size?: 'small' | 'normal' | 'large'; color?: string }) { const initials = name.split(' ').slice(0, 2).map(s => s[0]).join(''); return <VAvatar size={size === 'small' ? 'sm' : size === 'large' ? 'lg' : 'default'} aria-hidden="true"><AvatarFallback style={color ? {color, background: `${color}17`} : undefined}>{initials}</AvatarFallback></VAvatar>; }
-export function Empty({ icon = 'waveform', title, description, children }: { icon?: IconName; title: string; description: string; children?: ReactNode }) { return <VEmpty className="vini-empty"><EmptyHeader><EmptyMedia variant="icon"><Icon name={icon} size={30} weight="light"/></EmptyMedia><EmptyTitle><h2>{title}</h2></EmptyTitle><EmptyDescription>{description}</EmptyDescription></EmptyHeader>{children && <EmptyContent>{children}</EmptyContent>}</VEmpty>; }
+const macKeyboard = /Mac|iPhone|iPad/.test(navigator.platform);
+export function shortcutKeys(letter: 'K' | 'F') {
+  return `${macKeyboard ? 'Meta' : 'Control'}+${letter}`;
+}
+export function shortcutDescription(letter: 'K' | 'F') {
+  return `Сочетание клавиш ${macKeyboard ? 'Command' : 'Control'} + ${letter}`;
+}
+export function KeyboardShortcut({ letter }: { letter: string }) {
+  return <KbdGroup aria-hidden="true">
+    <Kbd aria-hidden="true"><span className="shortcut-key-label">{macKeyboard ? '⌘' : 'Ctrl'}</span></Kbd>
+    <Kbd aria-hidden="true"><span className="shortcut-key-label">{letter}</span></Kbd>
+  </KbdGroup>;
+}
+
+export function Empty({ icon = 'waveform', title, description, children }: { icon?: IconName; title: string; description: string; children?: ReactNode }) { return <VEmpty className="vini-empty"><EmptyHeader><EmptyMedia variant="icon"><Icon name={icon} size="var(--vini-base-sizing-300)" weight="light"/></EmptyMedia><EmptyTitle><h2>{title}</h2></EmptyTitle><EmptyDescription>{description}</EmptyDescription></EmptyHeader>{children && <EmptyContent>{children}</EmptyContent>}</VEmpty>; }
 export function Markdown({ children, bare = false }: { children: string; bare?: boolean }) {
   const content = <Suspense fallback={<span className="muted-copy" role="status">Загружаем материалы…</span>}><MarkdownContent>{children}</MarkdownContent></Suspense>;
   return bare ? content : <div className="markdown">{content}</div>;

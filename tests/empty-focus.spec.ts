@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './acceptance-test.ts';
 
 test('resetting filters from an empty result keeps the search and returns focus', async ({ page }) => {
   await page.goto('/?preview=1#/records');

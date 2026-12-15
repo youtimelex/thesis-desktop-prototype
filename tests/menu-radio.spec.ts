@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './acceptance-test.ts';
 
 test('sorting keeps one selected radio item and changes the record order', async ({ page }) => {
   await page.goto('/?preview=1#/records');

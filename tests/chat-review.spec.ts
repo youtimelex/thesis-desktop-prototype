@@ -19,7 +19,7 @@ test('installed VINi chat matches the built Assistant previews', async ({ browse
       await routeBuiltPreview(page.context());
       await page.addInitScript(appearance => {
         localStorage.setItem('thesis-vini-home-appearance-v1', JSON.stringify(appearance));
-      }, { theme, language: 'ru', colorway: 'blue' });
+      }, { theme, language: 'ru', colorway: 'orange', presetBrandMain: false });
       await page.addInitScript(({ replyText, recordIds }) => {
         const fetchOriginal = window.fetch.bind(window);
         const payloads: unknown[] = [];
@@ -61,6 +61,10 @@ test('installed VINi chat matches the built Assistant previews', async ({ browse
       }));
       await page.goto(new URL('/?preview=1#' + path, baseURL).href);
       await expect(page.getByRole('button', { name: 'Модель: GPT-6.2 Sol' })).toBeVisible();
+      // The standalone chat focuses its composer on the next animation frame.
+      if (path.startsWith('/assistant/')) {
+        await expect(page.getByRole('textbox', { name: 'Вопрос Ассистенту' })).toBeFocused();
+      }
     },
     scenarios: [{
       action: 'Read the displayed sources',
@@ -180,4 +184,5 @@ test('installed VINi chat matches the built Assistant previews', async ({ browse
   await writeFile(testInfo.outputPath('chat-review.json'), JSON.stringify(report, null, 2) + '\n');
   await testInfo.attach('chat-review.json', { body: JSON.stringify(report, null, 2), contentType: 'application/json' });
   expect(report.results.filter(entry => entry.outcome === 'failed')).toEqual([]);
+  expect(report.passed).toBe(true);
 });
