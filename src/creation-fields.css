@@ -18,7 +18,7 @@
 .dictaphone-header,
 .recorder-transcript,
 .dictaphone-dock {
-  inline-size: calc(min(100%, 800px) - 2 * var(--dictaphone-gutter));
+  inline-size: calc(min(100%, var(--writing-max-width)) - 2 * var(--dictaphone-gutter));
   margin-inline: auto;
 }
 .dictaphone-header {

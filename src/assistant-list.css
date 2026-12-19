@@ -15,7 +15,7 @@
 .assistant-index-preview {overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 .assistant-index-meta {color:var(--vini-theme-main-foreground-secondary);overflow-wrap:anywhere;}
 @media(max-width:800px) {.assistant-index-search {padding-inline:16px}.assistant-index-list {padding-inline:16px}}
-.composer-context {max-width:735px;margin:0 auto 8px;}
+.composer-context {max-width:var(--writing-max-width);margin:0 auto 8px;}
 .composer-attachments {max-block-size:calc(3 * var(--vini-base-sizing-600));overflow:auto;}
 .composer-sent-files {align-self:flex-end;max-inline-size:100%;}
 .composer-suggestions {

@@ -84,6 +84,10 @@
 .dashboard-shell .linear-card .record-inner{padding-top:8px!important;}
 .dashboard-shell .linear-card .record-heading{padding-top:0!important;}
 .desktop-app.dashboard-shell .player-dock{grid-template-columns:max-content minmax(0,1fr) auto;gap:16px;min-height:72px;height:auto;padding:12px 20px;align-items:center;}
+/* Keep the player surface full width and align its controls to the page. */
+.desktop-app.dashboard-shell .player-dock {
+  padding-inline: calc(20px + max(0px, (100% - var(--workspace-max-width)) / 2));
+}
 .dashboard-shell .player-dock>.player-transport{display:flex;align-items:center;justify-content:flex-start;gap:4px;}
 .dashboard-shell .player-center{min-width:0;}
 .dashboard-shell .player-dock--mini .player-identity{display:flex;max-width:100%;}

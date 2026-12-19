@@ -48,12 +48,19 @@ fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .brand > div > span { margin-top: 2px; color: var(--main-foreground-ghost); font-size: 9px; line-height: var(--vini-typography-font-line-height-300); letter-spacing: 2.4px; }
 .desktop-main { display: flex; flex-direction: column; height: 100%; margin-left: var(--sidebar-width); }
 .section-record-action { flex-shrink: 0; }
-.workspace-main { flex: 1; min-height: 0; position: relative; }
+.workspace-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: var(--workspace-max-width);
+  margin-inline: auto;
+}
 .screen-area { position: absolute; inset: 0; }
 .screen-area.has-player { bottom: var(--player-height); }
 .page-scroll { height: 100%; overflow: auto; overscroll-behavior: contain; }
 .page-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 240px; height: 100%; color: var(--main-foreground-ghost); font-size: 13px; }
-.page-inner { width: 100%; max-width: 1440px; margin: 0 auto; padding: 40px 40px 36px; }
+.page-inner { width: 100%; max-width: var(--workspace-max-width); margin: 0 auto; padding: 40px 40px 36px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 68px; margin-bottom: 31px; }
 .page-heading > div:first-child { min-width: 0; }
 .page-heading h1 { overflow-wrap: anywhere; }
@@ -193,7 +200,7 @@ fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .assistant-welcome { text-align: center; }
 .assistant-welcome h2 { margin-bottom: var(--vini-base-spacing-250); }
 .assistant-welcome > p { margin: 0; color: var(--vini-theme-main-foreground-secondary); }
-.assistant-starters { container: assistant-prompts / inline-size; width: min(100%, 805px); padding-inline: 35px; margin-inline: auto; margin-block-start: var(--vini-base-spacing-500); }
+.assistant-starters { container: assistant-prompts / inline-size; width: min(100%, var(--writing-max-width)); padding-inline: 35px; margin-inline: auto; margin-block-start: var(--vini-base-spacing-500); }
 .suggested-questions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--vini-base-spacing-300); max-width: 620px; margin: 0 auto; }
 /* Either assistant can narrow independently of the window when side panels open. */
 @container assistant-prompts (max-width: 560px) {
@@ -209,11 +216,11 @@ fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .answer-source-item { min-inline-size: 0; max-inline-size: 100%; }
 .answer-source-copy { display: flex; align-items: baseline; gap: var(--vini-base-spacing-300); }
 .answer-source-title { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.assistant-composer { max-width: 735px; margin: 0 auto; }
-.composer-hint { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 735px; margin: 10px auto 0; font-size: 9px; line-height: var(--vini-typography-font-line-height-400); color: var(--main-foreground-disable); }
+.assistant-composer { max-width: var(--writing-max-width); margin: 0 auto; }
+.composer-hint { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: var(--writing-max-width); margin: 10px auto 0; font-size: 9px; line-height: var(--vini-typography-font-line-height-400); color: var(--main-foreground-disable); }
 
 /* Creation and active recording. */
-.recorder-layout { max-width: 800px; margin: 0 auto; padding: 30px 32px 45px; }
+.recorder-layout { max-width: var(--writing-max-width); margin: 0 auto; padding: 30px 32px 45px; }
 .recorder-page-top { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; margin-bottom: 30px; }
 .recorder-page-top > span { justify-self: center; color: var(--main-foreground-ghost); font-size: var(--vini-typography-font-size-400); }
 .recorder-card { display: flex; flex-direction: column; align-items: center; padding: 12px 0 0; }
@@ -507,4 +514,3 @@ body.resizing-list-pane, body.resizing-list-pane * { cursor: col-resize !importa
 .meeting-document > .record-workspace { flex:1; min-height:0; display:flex; flex-direction:column; }
 .meeting-focus { --sidebar-width:0px; }
 .meeting-focus .desktop-main { margin-left:8px; }
-.meeting-focus .meeting-document .page-inner { max-width:1050px; margin-inline:auto; width:100%; }

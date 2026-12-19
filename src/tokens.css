@@ -15,6 +15,11 @@
   --secondary-pane-surface: var(--vini-theme-main-space);
   --secondary-pane-selected: var(--main-surface-hover);
   --secondary-pane-width: 270px;
+  /* Page widths include their gutters. The navigation rail is outside the page. */
+  --workspace-max-width: 1120px;
+  --writing-max-width: 800px;
+  --settings-max-width: 760px;
+  --summary-max-width: 75ch;
   --main-border: var(--vini-theme-main-border);
   --main-border-strong: var(--vini-theme-main-border-strong);
   --main-foreground-primary: var(--vini-theme-main-foreground-primary);

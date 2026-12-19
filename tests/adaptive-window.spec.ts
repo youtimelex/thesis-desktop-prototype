@@ -1,5 +1,44 @@
 import { test, expect } from './acceptance-test.ts';
 
+test('wide pages share a centered column independent of the sidebar', async ({ page }) => {
+  const maxWidth = 1120;
+  const column = page.locator('.workspace-main');
+  const checkGeometry = async () => {
+    await expect.poll(() => column.evaluate((el, limit) => {
+      const area = el.parentElement!.getBoundingClientRect();
+      const content = el.getBoundingClientRect();
+      return {
+        width: Math.round(content.width - Math.min(area.width, limit)),
+        offset: Math.round((content.left - area.left) - (area.right - content.right)),
+        overflow: el.scrollWidth - el.clientWidth,
+      };
+    }, maxWidth)).toEqual({ width: 0, offset: 0, overflow: 0 });
+  };
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.goto('/?preview=1#/home');
+  await expect(page.locator('.home-workspace')).toHaveCSS('width', `${maxWidth}px`);
+  await expect(page.locator('.mac-window')).toHaveCSS('height', '1384px');
+  await checkGeometry();
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await expect.poll(() => column.evaluate(el => el.clientWidth)).toBeLessThan(maxWidth);
+  await checkGeometry();
+  await page.getByRole('button', { name: 'Переключить навигацию' }).click();
+  await expect(column).toHaveCSS('width', `${maxWidth}px`);
+  await checkGeometry();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  for (const [route, selector] of [['records', '.library-page'], ['spaces', '.spaces-page'], ['records/team-sync/summary?area=project', '.detail-pane']]) {
+    await page.goto('/?preview=1#/' + route);
+    await expect(page.locator(selector).first()).toHaveCSS('width', `${maxWidth}px`);
+    await checkGeometry();
+  }
+  const transport = page.locator('.player-dock .player-transport');
+  await expect(transport).toBeVisible();
+  const left = (await column.boundingBox())!.x;
+  expect((await transport.boundingBox())!.x - left).toBeCloseTo(20, 0);
+  await page.setViewportSize({ width: 740, height: 850 });
+  await checkGeometry();
+});
+
 // Separate browser contexts and preview mode keep the user's stored data untouched.
 test('the record player spans the workspace at desktop and compact widths', async ({ page }) => {
   await page.setViewportSize({ width: 1344, height: 955 });

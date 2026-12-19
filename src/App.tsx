@@ -72,11 +72,11 @@ const DesktopApp = memo(function DesktopApp({ playbackRecordId, isPlaying }: { p
   const [mobile,setMobile]=useState(()=>window.matchMedia('(max-width:1150px)').matches);
   const [mobileOpen,setMobileOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia('(max-width:1150px)');const sync=()=>setMobile(query.matches);query.addEventListener('change',sync);return()=>query.removeEventListener('change',sync);},[]);
-  const shell = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const [layoutSize, setLayoutSize] = useState(initialLayoutSize); const [preferredListWidth, setPreferredListWidth] = useState(readListWidth);
   const needsDetailSize = route.page === 'record' || route.page === 'meeting';
   useEffect(() => {
-    const element = shell.current; if (!state.authenticated || !needsDetailSize || !element) return;
+    const element = workspaceRef.current; if (!state.authenticated || !needsDetailSize || !element) return;
     const measure = () => { const next = { available: element.clientWidth, viewport: window.innerWidth }; setLayoutSize(current => current.available === next.available && current.viewport === next.viewport ? current : next); };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(element); window.addEventListener('resize', measure); measure();
@@ -160,12 +160,12 @@ const DesktopApp = memo(function DesktopApp({ playbackRecordId, isPlaying }: { p
     </section>
   </div></div>;
   const settings=route.page==='settings';
-  const workspace=<div className="workspace-main" role="region" aria-label="Рабочая область"><div key={activeTabId} className={`screen-area${dock ? ' has-player' : ''}`}><Suspense fallback={<PageLoading />}>{content}</Suspense></div></div>;
+  const workspace=<div ref={workspaceRef} className="workspace-main" role="region" aria-label="Рабочая область"><div key={activeTabId} className={`screen-area${dock ? ' has-player' : ''}`}><Suspense fallback={<PageLoading />}>{content}</Suspense></div></div>;
   const routeLabel=({home:'Главная',library:'Записи',search:'Поиск',record:'Запись',assistant:'Ассистент',recorder:'Диктофон',meeting:'Совещание',workspaces:'Пространства',members:'Участники',folders:'Папки',settings:'Настройки'} as const)[route.page];
   return <SidebarProvider className={`desktop-app granola-navigation dashboard-shell${settings?' settings-shell':''}${route.page === 'recorder'?' recorder-shell':''}${focused?' meeting-focus':''}${listDetail?` list-detail-app linear-navigation mode-${mode}`:''}${dock?' has-player':''}`} mobile={mobile} openMobile={mobileOpen} onOpenMobileChange={setMobileOpen} keyboardShortcut={false} toggleLabel="Переключить навигацию" mobileTitle="Навигация" mobileDescription="Разделы приложения и пространства" style={{'--records-width':`${listWidth}px`} as CSSProperties}>
     <UnifiedWindowToolbar focused={focused} listOpen={listOpen} listButton={listButton} onToggleList={() => setListOpen(value => !value)} onBack={closeDetail} showList={canShowFocusRecordList(state, route, assistantSource, target, reliableFocusList, homeFocusList)} />
     {!focused && <WindowNavigation />}
-    <SidebarInset className="desktop-main content-shell dashboard-workspace" ref={shell} aria-label="Содержимое приложения">
+    <SidebarInset className="desktop-main content-shell dashboard-workspace" aria-label="Содержимое приложения">
       
       {workspace}
       {dock && dock.status !== 'demo-import' && <PlayerDock record={dock} mini={!currentRecord}/>}

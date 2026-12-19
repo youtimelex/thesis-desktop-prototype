@@ -1,6 +1,6 @@
 /* Product composition only. Component appearance belongs to @vini-ds/ui. */
 body { font-family:var(--font-default); }
-.record-heading{padding-block:14px!important;}.record-heading h1{font-size:var(--vini-typography-font-size-1100);line-height:var(--vini-typography-font-line-height-1100);margin-block:8px;}.record-local-toolbar{padding-block:4px!important;}.record-main{padding-top:16px!important;}.summary-card .markdown{max-width:75ch;}
+.record-heading{padding-block:14px!important;}.record-heading h1{font-size:var(--vini-typography-font-size-1100);line-height:var(--vini-typography-font-line-height-1100);margin-block:8px;}.record-local-toolbar{padding-block:4px!important;}.record-main{padding-top:16px!important;}.summary-card .markdown{max-width:var(--summary-max-width);}
 
 .meeting-document .page-inner {padding-top:18px!important;}
 .detail-pane .record-heading {margin-bottom:12px;padding-block:0!important;}
@@ -193,7 +193,7 @@ body,.desktop-app { background:var(--main-space); }
 .linear-card.with-properties > .record-page { margin-right:var(--properties-width); }
 .record-properties { width:var(--properties-width);border-left:0; }
 .linear-card .summary-card { max-width:none;width:100%; }
-.linear-card .summary-card > .markdown { max-width:75ch; }
+.linear-card .summary-card > .markdown { max-width:var(--summary-max-width); }
 .record-source-tile { display:grid;place-items:center;width:var(--vini-base-sizing-600);height:var(--vini-base-sizing-600);border:var(--vini-base-border-width-500) solid var(--vini-theme-main-border);border-radius:var(--vini-base-border-radius-400);background:var(--vini-theme-main-surface); }
 
 /* Reconstructed 4185 overrides after accidental marker truncation, 2026-11-13.
