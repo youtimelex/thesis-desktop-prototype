@@ -49,9 +49,11 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Install each revision from its lockfile
+        # Match the desktop toolchain. npm 11.19 tries to re-resolve optional
+        # WASM peers that are nested in the existing main lockfile.
         run: |
-          npm ci --prefix before
-          npm ci --prefix after
+          npx --yes --package=npm@11.6.2 -- npm ci --prefix before
+          npx --yes --package=npm@11.6.2 -- npm ci --prefix after
       - name: Check report rendering and scenario status handling
         working-directory: after
         run: node --test tests/design-report.test.mjs

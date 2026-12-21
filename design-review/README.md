@@ -28,12 +28,12 @@
 
 ## Локальный запуск без публикации
 
-Используйте Node.js 24 и чистую ветку с коммитом пилота. Держите порт 4521 свободным. Выполните в корне репозитория после обновления `origin/main`.
+Используйте Node.js 24 и чистую ветку с коммитом пилота. Для воспроизводимости обе сборки используют npm 11.6.2. Держите порт 4521 свободным. Выполните в корне репозитория после обновления `origin/main`.
 
 ```sh
 git worktree add --detach ../thesis-review-base origin/main
-npm ci --prefix ../thesis-review-base
-npm ci
+npx --yes --package=npm@11.6.2 -- npm ci --prefix ../thesis-review-base
+npx --yes --package=npm@11.6.2 -- npm ci
 npx --no-install playwright install chromium
 node --test tests/design-report.test.mjs
 npm run design:report -- ../thesis-review-base
