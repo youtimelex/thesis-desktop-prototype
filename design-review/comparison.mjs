@@ -1,9 +1,25 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { screens } from './matrix.mjs';
 
 const packages = ['@vini-ds/ui', '@vini-ds/tokens', '@vini-ds/agent'];
+
+// Keep both sets of screenshots even when VINi produced identical client assets.
+export function compareBuilds(control, current) {
+  const files = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(entry => !entry.isDirectory())
+    .map(entry => {
+      if (!entry.isFile()) throw Error('В сборке есть нестандартный файл');
+      return relative(dir, join(entry.parentPath, entry.name));
+    }).sort();
+  const before = files(control);
+  const after = files(current);
+  if (!before.includes('index.html') || !after.includes('index.html')) throw Error('Нет index.html в сборке');
+  const identical = isDeepStrictEqual(before, after) &&
+    after.every(file => readFileSync(join(control, file)).equals(readFileSync(join(current, file))));
+  return { identical, before: before.length, after: after.length };
+}
 
 export function withPlan(pairs, expectedScreens) {
   if (!Array.isArray(expectedScreens) || !expectedScreens.every(id => screens.some(s => s.id === id))) {

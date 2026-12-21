@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compareImages } from './images.mjs';
-import { installation, verifyExperiment, withPlan } from './comparison.mjs';
+import { compareBuilds, installation, verifyExperiment, withPlan } from './comparison.mjs';
 import { reviewVini } from './vini.mjs';
 import { render, scenarios } from './report.mjs';
 
@@ -66,6 +66,7 @@ for (const [side, checkout] of builds) {
     DESIGN_BUILD: checkout, DESIGN_SHOTS: join(dir, side),
   })) failures.push('Снимки · ' + side);
 }
+if (experiment) experiment.builds = compareBuilds(join(controlDir, 'dist'), join(root, 'dist'));
 const checksFile = join(dir, 'scenarios.json');
 const suites = ['adaptive-window.spec.ts', 'release-acceptance.spec.ts'];
 if (!playwright('.', [...config, '--project=desktop', ...suites,

@@ -38,8 +38,11 @@ function pairCard(pair, experiment) {
   const description = escape(`${title} · ${width} × ${height} · ${themeName(theme)}`);
   const before = experiment ? 'До · VINi ' + escape(experiment.from) : 'До';
   const after = experiment ? 'После · VINi ' + escape(experiment.to) : 'После';
-  const share = (changed / (width * height) * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-  const result = missing ? 'Нет пары' : changed ? `Различаются ${share === '0' ? '&lt; 0,01' : share}% пикселей` : 'Различий не найдено';
+  const share = changed / (width * height) * 100;
+  const percent = share < 0.01 ? '&lt; 0,01' : share.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const result = missing ? 'Нет пары' : changed
+    ? `Отличия · ${changed.toLocaleString('ru-RU')} из ${(width * height).toLocaleString('ru-RU')} пикселей (${percent}%)`
+    : 'Различий не найдено';
   const highlight = !missing && changed && pair.mask;
   return `<article id="${escape(key)}" data-screen="${escape(id)}" data-size="${width}" data-theme="${escape(theme)}" data-state="${state}">
     <div class="label"><strong>${description}</strong><span>${state === 'unexpected' ? '<b class="badge warn">Вне плана</b> ' : ''}${result}</span></div>
@@ -78,6 +81,7 @@ export function render({ base, mergeBase = base, head, notes, files, pairs, chec
   const complete = cards.length - missing;
   const changed = cards.filter(p => !p.missing && p.changed).length;
   const unexpected = cards.filter(p => p.state === 'unexpected').length;
+  const builds = experiment?.builds;
   const screens = [...new Map(cards.map(p => [p.id, p])).values()].map(({ id, title }) => {
     const items = cards.filter(p => p.id === id);
     const count = items.filter(p => !p.missing && p.changed).length;
@@ -110,6 +114,7 @@ export function render({ base, mergeBase = base, head, notes, files, pairs, chec
     <h1>${heading}${experiment ? ` <span>${escape(experiment.from)} → ${escape(experiment.to)}</span>` : ''}</h1>
     ${experiment ? `<p>На снимке «До» — контрольный коммит <code>${escape(before.slice(0,8))}</code>. В обеих сборках один и тот же интерфейс.</p>` : ''}
     <p class="brief">${escape(notes || 'Автор не добавил описание дизайнерского решения для этих изменений.')}</p>
+    ${builds ? `<p><strong>${builds.identical ? 'Файлы приложения совпадают побайтно' : 'Файлы приложения различаются'}</strong> · До — ${builds.before}, после — ${builds.after}.${builds.identical && changed ? ' При одинаковых файлах на снимки могут влиять состояние экрана и отрисовка браузера.' : ''}</p>` : ''}
     ${mergeBase !== base ? `<p class="error">Ветки разошлись. ${experiment ? '' : 'На снимках могут быть видны и изменения из основной ветки. '}Список файлов и проверка VINi учитывают только изменения автора PR от общего коммита.</p>` : ''}
     ${failures.length ? `<p class="error">Требуют внимания · ${escape(failures.join(' · '))}</p>` : ''}
     <div class="stats">

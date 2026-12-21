@@ -1,8 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { render, scenarios } from '../design-review/report.mjs';
 import { matrix, screens } from '../design-review/matrix.mjs';
-import { verifyExperiment, withPlan } from '../design-review/comparison.mjs';
+import { compareBuilds, verifyExperiment, withPlan } from '../design-review/comparison.mjs';
+
+test('compare every client file, including changed bytes and extra assets', t => {
+  const root = mkdtempSync(join(tmpdir(), 'thesis-builds-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const [a, b] = ['control', 'head'].map(name => join(root, name));
+  for (const dir of [a, b]) {
+    mkdirSync(join(dir, 'assets'), { recursive: true });
+    writeFileSync(join(dir, 'index.html'), 'test');
+    writeFileSync(join(dir, 'assets', 'main.js'), '1');
+  }
+  assert.deepEqual(compareBuilds(a, b), { identical: true, before: 2, after: 2 });
+  writeFileSync(join(b, 'assets', 'main.js'), '2');
+  assert.equal(compareBuilds(a, b).identical, false);
+  writeFileSync(join(b, 'assets', 'main.js'), '1');
+  writeFileSync(join(a, 'extra.css'), '');
+  assert.deepEqual(compareBuilds(a, b), { identical: false, before: 3, after: 2 });
+});
 
 test('matrix pairs use unique keys for every theme and size', () => {
   assert.equal(new Set(matrix.map(row => row.key)).size, 44);
@@ -39,15 +59,18 @@ test('unplanned changes come first, and missing screenshots are tracked separate
   assert.match(html, /Только изменённые <b>2<\/b>/);
   assert.match(html, /Нет пары <b>1<\/b>/);
   assert.doesNotMatch(html, /name="thesis-control"/);
-  const experiment = { control: 'c'.repeat(40), from: '0.1.2', to: '0.1.4' };
+  const experiment = { control: 'c'.repeat(40), from: '0.1.2', to: '0.1.4', builds: { identical: true, before: 66, after: 66 } };
   const isolated = render({ ...input, experiment, pairs: withPlan(shots, []) });
   assert.match(isolated, /name="thesis-control" content="c{40}"/);
   assert.match(isolated, /Вне плана <b>2<\/b>/);
   assert.match(isolated, /До · VINi 0\.1\.2/);
   assert.match(isolated, /После · VINi 0\.1\.4/);
+  assert.match(isolated, /совпадают побайтно/);
+  assert.match(isolated, /отрисовка браузера/);
   const identical = render({ ...input, experiment, pairs: withPlan([shots[1]], []) });
   assert.match(identical, /data-value="changed" disabled/);
   assert.match(identical, /data-value="unexpected" disabled/);
+  assert.doesNotMatch(identical, /отрисовка браузера/);
 });
 
 test('only changed, complete pairs have a highlight over the after image', () => {
@@ -65,6 +88,7 @@ test('only changed, complete pairs have a highlight over the after image', () =>
   assert.match(html, /1 из 2 пар/);
   const [changed, same, missing] = html.match(/<article\b[\s\S]*?<\/article>/g);
   assert.match(changed, /&lt; 0,01%/);
+  assert.match(changed, /Отличия · 1 из/);
   assert.match(changed, /src="new"[^>]*>\s*<img class="mask"/);
   assert.ok(changed.includes(mask));
   assert.match(same, /Различий не найдено/);
