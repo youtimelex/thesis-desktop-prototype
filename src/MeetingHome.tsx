@@ -1,6 +1,6 @@
 import { PanelHeader } from './PageHeader.tsx';
 import { Fragment, lazy, Suspense, useRef, useState } from 'react';
-import { Button as VButton, ButtonGroup, Empty as VEmpty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Item, ItemActions, ItemContent, ItemDescription, ItemSeparator, ItemTitle, Switch } from '@vini-ds/ui';
+import { Badge, Button as VButton, ButtonGroup, Empty as VEmpty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Item, ItemActions, ItemContent, ItemDescription, ItemHeader, ItemSeparator, ItemTitle, Switch } from '@vini-ds/ui';
 import { useStore } from './store.tsx';
 import { useNav } from './navigation.tsx';
 import { areaName, dateLabel, formatDuration, visibleRecords, statusPresentation, SOURCE_NAMES, meetingLabel } from './model.ts';
@@ -79,46 +79,46 @@ export default function MeetingHome(){
     </ButtonGroup>}
    </div>
   </div>
-  <div className="home-schedule-surface">
+  <div className={examples ? 'home-schedule-surface' : 'home-schedule-surface home-schedule-off'}>
    {examples ? <>
     <span className="sr-only" role="status">Страница расписания {schedulePage + 1} из {schedulePageCount}</span>
     <div id="home-schedule" className="home-schedule-layout" role="list" aria-label="Демонстрационное расписание">
-     {scheduleDays.map(({ dayOffset, meetings }, dateIndex) => {
+     {scheduleDays.map(({ dayOffset, meetings }) => {
       const date = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + dayOffset));
       const dateTime = date.toISOString().slice(0, 10);
       const { day, month, weekday } = Object.fromEntries(scheduleDateFormat.formatToParts(date).map(part => [part.type, part.value]));
 
-      return <Fragment key={dayOffset}>
-       {dateIndex > 0 && <ItemSeparator className="home-schedule-separator" aria-hidden="true"/>}
-       <div className="home-schedule-day" role="listitem">
+      return <div key={dayOffset} className="home-schedule-day" role="listitem">
         <time className="home-schedule-date" dateTime={dateTime} aria-current={dayOffset === 0 ? 'date' : undefined}>
          <span className="home-schedule-day-number vini-text-desktop-headline-medium-1200">{day}</span>{' '}
          <span className="home-schedule-date-copy vini-text-desktop-body-medium-500">
           <span>{month}</span>{' '}
           <span className="home-schedule-weekday vini-text-desktop-caption-regular-400">{weekday}</span>
          </span>
+         {dayOffset === 0 && <Badge variant="secondary" color="accent">Сегодня</Badge>}
         </time>
         <div className="home-schedule-events">
          {meetings.length ? meetings.map((event, eventIndex) => {
-          const details = [demoServiceNames[new URL(event.url).hostname], meetingAgentName, meetingAreaName].filter(Boolean).join(' · ');
+          const details = [demoServiceNames[new URL(event.url).hostname], meetingAgentName, meetingAreaName].filter(Boolean).join('\u00a0· ');
           return <Fragment key={event.url}>
            {eventIndex > 0 && <ItemSeparator aria-hidden="true"/>}
            <Item size="xs" className="home-event-row">
-            <ItemContent className="home-event-content">
-             <ItemTitle className="home-event-text">{event.title}</ItemTitle>
-             <ItemDescription className="home-event-text">
-              <time dateTime={`${dateTime}T${event.time}`}>{event.time}</time> · {details}
+            <ItemHeader>
+             <ItemTitle>{event.title}</ItemTitle>
+             <ItemActions>
+              <Button small aria-label={`Настроить встречу «${event.title}»`} aria-haspopup="dialog" onClick={click => openMeeting(event, click.currentTarget)}>Настроить</Button>
+             </ItemActions>
+            </ItemHeader>
+            <ItemContent>
+             <ItemDescription className="home-event-details">
+              <time dateTime={`${dateTime}T${event.time}`}>{event.time}</time>&nbsp;· {details}
              </ItemDescription>
             </ItemContent>
-            <ItemActions>
-             <Button aria-label={`Настроить встречу «${event.title}»`} aria-haspopup="dialog" onClick={click => openMeeting(event, click.currentTarget)}>Настроить</Button>
-            </ItemActions>
            </Item>
           </Fragment>;
-         }) : <Item size="xs"><ItemContent className="home-schedule-empty-content"><ItemDescription>Встреч нет</ItemDescription></ItemContent></Item>}
+         }) : <div className="home-schedule-empty-content vini-text-desktop-body-regular-500"><Icon name="clock" size={24}/>Встреч нет</div>}
         </div>
-       </div>
-      </Fragment>;
+       </div>;
      })}
     </div>
    </> : <VEmpty><EmptyHeader><EmptyTitle><h3 className="home-empty-heading">Календарь не подключён</h3></EmptyTitle><EmptyDescription>Примеры совещаний скрыты. Можно добавить встречу по ссылке.</EmptyDescription></EmptyHeader><EmptyContent><VButton size="400" variant="outline" aria-haspopup="dialog" onClick={click => openMeeting({ title: '' }, click.currentTarget)}>Добавить по ссылке</VButton></EmptyContent></VEmpty>}

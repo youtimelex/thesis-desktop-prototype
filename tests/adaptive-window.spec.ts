@@ -1,5 +1,26 @@
 import { test, expect } from './acceptance-test.ts';
 
+test('Главная · три дня в ряд на широком экране и списком в узком окне', async ({ page }) => {
+  await page.goto('/?preview=1#/home');
+  const schedule = page.getByRole('list', { name: 'Демонстрационное расписание' });
+  const days = schedule.getByRole('listitem');
+  await expect(days).toHaveCount(3);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1920, 1024, 740, 440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => days.evaluateAll(items => {
+      const positions = items.map(day => day.getBoundingClientRect());
+      return {
+        rows: new Set(positions.map(box => box.top)).size,
+        columns: new Set(positions.map(box => box.left)).size,
+        overflow: items.some(day => day.scrollWidth > day.clientWidth),
+      };
+    })).toEqual(width >= 1024
+      ? { rows: 1, columns: 3, overflow: false }
+      : { rows: 3, columns: 1, overflow: false });
+  }
+});
+
 test('wide pages share a centered column independent of the sidebar', async ({ page }) => {
   const maxWidth = 1120;
   const column = page.locator('.workspace-main');
