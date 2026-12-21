@@ -1,10 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { render, scenarios } from '../design-review/report.mjs';
-import { matrix } from '../design-review/matrix.mjs';
+import { matrix, screens } from '../design-review/matrix.mjs';
+import { verifyExperiment, withPlan } from '../design-review/comparison.mjs';
 
 test('matrix pairs use unique keys for every theme and size', () => {
-  assert.equal(new Set(matrix.map(row => row.key)).size, 12);
+  assert.equal(new Set(matrix.map(row => row.key)).size, 44);
+  for (const screen of screens) {
+    assert.deepEqual(matrix.filter(p => p.id === screen.id).map(p => [p.width, p.theme]),
+      [[1920,'dark'], [1920,'light'], [1024,'dark'], [1024,'light']]);
+  }
+});
+
+test('the control must change VINi without changing other dependencies or build commands', () => {
+  const before = { version: '0.1.2', manifest: { scripts: {} }, lock: { react: '18' } };
+  const after = { ...before, version: '0.1.4' };
+  assert.deepEqual(verifyExperiment('commit', before, after), { control: 'commit', from: '0.1.2', to: '0.1.4' });
+  assert.throws(() => verifyExperiment('commit', before, before));
+  assert.throws(() => verifyExperiment('commit', before, { ...after, lock: { react: '19' } }));
+  assert.throws(() => verifyExperiment('commit', before, { ...after, manifest: {} }));
+});
+
+test('unplanned changes come first, and missing screenshots are tracked separately', () => {
+  const input = {
+    base: 'a'.repeat(40), head: 'b'.repeat(40), files: [], checks: [], failures: [],
+    vini: { sources: [], chat: { findings: [], pending: [] } },
+  };
+  const shots = [
+    { ...matrix[0], changed: 400 }, { ...matrix[1], changed: 0 },
+    { ...matrix[4], changed: 1 }, { ...matrix[5], missing: true },
+  ];
+  assert.throws(() => withPlan(shots, ['nonexistent']));
+  const html = render({ ...input, pairs: withPlan(shots, ['home']) });
+  const states = [...html.matchAll(/<article [^>]+data-state="(\w+)"/g)].map(m => m[1]);
+  assert.equal(states[0], 'unexpected');
+  assert.equal(states[1], 'changed');
+  assert.match(html, /Вне плана <b>1<\/b>/);
+  assert.match(html, /Только изменённые <b>2<\/b>/);
+  assert.match(html, /Нет пары <b>1<\/b>/);
+  assert.doesNotMatch(html, /name="thesis-control"/);
+  const experiment = { control: 'c'.repeat(40), from: '0.1.2', to: '0.1.4' };
+  const isolated = render({ ...input, experiment, pairs: withPlan(shots, []) });
+  assert.match(isolated, /name="thesis-control" content="c{40}"/);
+  assert.match(isolated, /Вне плана <b>2<\/b>/);
+  assert.match(isolated, /До · VINi 0\.1\.2/);
+  assert.match(isolated, /После · VINi 0\.1\.4/);
+  const identical = render({ ...input, experiment, pairs: withPlan([shots[1]], []) });
+  assert.match(identical, /data-value="changed" disabled/);
+  assert.match(identical, /data-value="unexpected" disabled/);
 });
 
 test('only changed, complete pairs have a highlight over the after image', () => {

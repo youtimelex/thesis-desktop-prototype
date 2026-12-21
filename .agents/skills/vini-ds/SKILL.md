@@ -1,5 +1,5 @@
 ---
-name: vini-public
+name: vini-ds
 description: At the start of work in a project connected to VINi, check for VINi updates; use its public contracts and package API for React DOM interface work.
 ---
 
@@ -10,6 +10,8 @@ Use the installed `@vini-ds/ui`, `@vini-ds/tokens` and `@vini-ds/agent` packages
 Read `vini://system/current` and `vini://guidelines/setup` through the project's VINi MCP before selecting components. This public package contains a bounded documentation projection of a checked baseline, not the internal Gateway or evidence that the application has been tested. Match its package version to the installed packages; report mismatches rather than silently installing or changing a release.
 
 For authorized screen authoring, follow “Product context and page assembly” in `vini://guidelines/setup` alongside the applicable contracts. Skip this authoring method for read-only status or update inquiries.
+
+For a reported UI defect, follow “UI defect verification before review” in `vini://guidelines/setup`.
 
 At the start of each agent work session in a project connected to VINi, regardless of the
 task topic, check updates once for this project. If the current client's VINi MCP exposes
@@ -85,8 +87,17 @@ Run the product's build and the checks relevant to the changed interaction. Prev
 
 For a screen change, follow “Screen authoring with the installed catalog” in `vini://guidelines/setup`. Use `search_ds` before coding and `review_source_usage` and `review_screen` before handoff.
 
+When you integrate Chat or finish an authorized VINi update in an app that uses Chat, run the installed `reviewChat` browser workflow on the rebuilt product before handoff. Reuse the product's existing test command when it calls that runner. Follow “Check an integrated chat” in `vini://guidelines/setup`. Submit the JSON to `review_screen` with `scenario: "chat"` and all intended screens. Report each observed mismatch with the screen, theme, width, action, expected and actual values. If a run is blocked, record where it stopped and what remains unverified.
+
 For a form, execute the local TypeScript and axe-core workflow from the setup guide. Exercise the page in Chromium at both widths, open its state images, and return the run plus image-specific visual observations to `review_screen`. Report pending checks separately from findings.
 
 Read the automatic page backdrop check at each initial viewport. For other screen scenarios pass rendered samples from `capturePageBackdrop(page)` as described in setup. Inspect ambiguous results and the internal panels visually.
 
 Review the initial form's open Select axe and Escape checks at each viewport. Add `reviewSelects: true` to an exercise when it reveals additional Select controls. Verify speech and incomplete rules with a screen reader as needed.
+
+## Consumer feedback
+
+If you find a VINi bug or limitation after checking the installed contract through MCP, do not patch `node_modules` or create a local fork.
+Offer to draft a report with the installed `@vini-ds/*` versions, affected component or screen, minimal reproduction and expected behavior.
+Remove private details, show the user the draft and publish it only with their explicit confirmation.
+Use the public issue form on `https://github.com` at `/youtimelex/vini/issues/new?template=consumer-feedback.yml` or run `gh issue create --repo youtimelex/vini --label consumer-feedback`.

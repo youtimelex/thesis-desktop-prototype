@@ -5,13 +5,13 @@ import { matrix } from './matrix.mjs';
 
 // Compare original pixels, then compress a copy for offline review. No image library
 // or remote image hosting. The blank page has no PR scripts or app state.
-export async function compareImages(directory) {
+export async function compareImages(directory, baseline = 'before') {
   const browser = await chromium.launch({ channel: existsSync(chromium.executablePath()) ? 'chromium' : 'chrome' });
   try {
     const page = await browser.newPage();
     const pairs = [];
     for (const spec of matrix) {
-      const paths = ['before', 'after'].map(side => join(directory, side, spec.key + '.png'));
+      const paths = [baseline, 'after'].map(side => join(directory, side, spec.key + '.png'));
       if (!paths.every(path => existsSync(path))) {
         pairs.push({ ...spec, missing: true });
         continue;
@@ -66,8 +66,8 @@ export async function compareImages(directory) {
           }
           mask = overlay.toDataURL('image/png');
         }
-        return { changed, mask, before: before.canvas.toDataURL('image/webp', 0.9),
-          after: after.canvas.toDataURL('image/webp', 0.9) };
+        const preview = image => image.canvas.toDataURL('image/webp', 0.84);
+        return { changed, mask, before: preview(before), after: preview(after) };
       }, { urls: paths.map(path => 'data:image/png;base64,' + readFileSync(path).toString('base64')),
         width: spec.width, height: spec.height });
       pairs.push({ ...spec, ...result });

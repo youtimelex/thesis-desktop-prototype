@@ -27,11 +27,12 @@ jobs:
   compare:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     permissions:
       contents: read
     outputs:
       evidence: ${{ steps.upload.outputs.artifact-id }}
+      control: ${{ steps.control.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -54,6 +55,19 @@ jobs:
         run: |
           npx --yes --package=npm@11.6.2 -- npm ci --prefix before
           npx --yes --package=npm@11.6.2 -- npm ci --prefix after
+      - name: Prepare the optional VINi control from the PR history
+        id: control
+        working-directory: after
+        run: |
+          set -euo pipefail
+          sha=$(node -p "require('./design-review/plan.json').vini?.control ?? ''")
+          if [[ -n "$sha" ]]; then
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$sha" "$DESIGN_HEAD"
+            git worktree add --detach ../control "$sha"
+            npx --yes --package=npm@11.6.2 -- npm ci --prefix ../control
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check report rendering and scenario status handling
         working-directory: after
         run: node --test tests/design-report.test.mjs
@@ -63,14 +77,16 @@ jobs:
       - name: Compare previews and run desktop checks
         id: review
         working-directory: after
-        run: npm run design:report -- ../before
+        run: npm run design:report -- ../before . ../control
       - name: Retain the standalone report even if a scenario fails
         id: upload
         if: ${{ !cancelled() && steps.review.outputs.report_ready == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: thesis-design-${{ env.DESIGN_HEAD }}-${{ github.run_attempt }}
-          path: after/test-results/design-review/report.html
+          path: |
+            after/test-results/design-review/report.html
+            after/test-results/design-review/vini.html
           if-no-files-found: error
           retention-days: 7
 
@@ -95,22 +111,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          CONTROL: ${{ needs.compare.outputs.control }}
         shell: bash
         run: |
           set -euo pipefail
-          report=evidence/report.html
-          test -f "$report" && test ! -L "$report" || exit 1
-          grep -Fq "<meta name=\"thesis-base\" content=\"$DESIGN_BASE\">" "$report"
-          grep -Fq "<meta name=\"thesis-head\" content=\"$DESIGN_HEAD\">" "$report"
           endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR"
           api() { gh api -H 'X-GitHub-Api-Version: 2026-03-10' "$@"; }
-          api "$endpoint" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg head "$DESIGN_HEAD" --arg base "$DESIGN_BASE" '
-            .state == "open" and .head.repo.full_name == $repo and .base.ref == "main" and
-            .head.sha == $head and .base.sha == $base' >/dev/null || {
-              echo '::error::PR changed, closed or unavailable. No report published.'
-              exit 1
-            }
-          api --method PUT "$endpoint/artifacts/Thesis%20Design" \
-            -f type=embedded_html -f "commit_oid=$DESIGN_HEAD" -F "body=@$report" \
-            --jq '.commit_oid' | grep -Fxq "$DESIGN_HEAD"
-          echo "Thesis Design · $DESIGN_HEAD · PR #$PR → Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          publish() {
+            local report="$1" name="$2"
+            test -f "$report" && test ! -L "$report" || exit 1
+            grep -Fq "<meta name=\"thesis-base\" content=\"$DESIGN_BASE\">" "$report"
+            grep -Fq "<meta name=\"thesis-head\" content=\"$DESIGN_HEAD\">" "$report"
+            if [[ "$name" == VINi ]]; then
+              [[ "$CONTROL" =~ ^[0-9a-f]{40}$ ]]
+              grep -Fq "<meta name=\"thesis-control\" content=\"$CONTROL\">" "$report"
+            fi
+            api "$endpoint" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg head "$DESIGN_HEAD" --arg base "$DESIGN_BASE" '
+              .state == "open" and .head.repo.full_name == $repo and .base.ref == "main" and
+              .head.sha == $head and .base.sha == $base' >/dev/null || {
+                echo '::error::PR changed, closed or unavailable. Publication stopped.'
+                exit 1
+              }
+            api --method PUT "$endpoint/artifacts/Thesis%20$name" \
+              -f type=embedded_html -f "commit_oid=$DESIGN_HEAD" -F "body=@$report" \
+              --jq '.commit_oid' | grep -Fxq "$DESIGN_HEAD"
+            echo "Thesis $name · $DESIGN_HEAD · PR #$PR → Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          }
+          publish evidence/report.html Design
+          if [[ -n "$CONTROL" ]]; then publish evidence/vini.html VINi; fi

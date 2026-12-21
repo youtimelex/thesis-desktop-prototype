@@ -1,6 +1,6 @@
 # VINi public React DOM setup
 
-This package documents a checked React DOM baseline. It is an alpha distribution; it does not claim complete accessibility conformance, current Figma parity or support for native mobile/TV renderers. Installation and configuration alone do not verify a product.
+This package documents the checked React DOM baseline for the installed release. Read the release version and maturity through `vini://system/current`. Test accessibility and product behavior in the consuming application. Figma parity and native mobile/TV renderers have separate verification requirements.
 
 The CLI installs matching versions of components, tokens and agent context. Import the published packages directly by their names. Inspect the project's package.json for the selected versions.
 
@@ -94,6 +94,45 @@ If you could not complete the scenario, name the step where you stopped and what
 unverified. A preview or check does not by itself establish product acceptance, accessibility
 conformance or native platform support.
 
+## Surface layers
+
+| Role | Foundation token | CSS variable | Blue / Dark Alpha opacity |
+| --- | --- | --- | --- |
+| Opaque application backdrop | `theme/main/space` | `--vini-theme-main-space` | 100% |
+| Workspace or Card | `theme/main/base` | `--vini-theme-main-base` | 4% |
+| Secondary region | `theme/main/surface` | `--vini-theme-main-surface` | 8% |
+
+Nesting alone does not require another fill.
+Select and Combobox paint base over their own opaque space layer. Keep these layers inside
+the components and avoid product CSS overrides. Resolve a variable with all four modes.
+
+```json
+{"id":"theme/main/space","modeByCollection":{"theme":"Dark Alpha","brand":"Blue","typography":"Desktop","fontTheme":"Granate"}}
+```
+
+## Typography
+
+Search for a scoped text style with `search_ds` and pass its exact name to `get_token`.
+Chat paragraphs and lists in `[data-chat-response]` inherit `desktop/body/regular/500`
+(`.vini-text-desktop-body-regular-500`, 14px / 22px / 400) from Bubble. Supply semantic `<p>`, `<ul>` and `<li>` without restyling.
+The body step `line-height/body/500` is 22px. The generic `line-height/500` is 20px.
+
+## UI defect verification before review
+
+1. **Reproduce the reported defect.** Before editing, open the original Atlas or product
+   screen and repeat the action under the conditions where the user saw the defect.
+   Record the screen, conditions, action, observed result and expected result.
+2. **Verify the fix with a regression test.** Reuse or add a test and run the same test
+   before and after the fix. Confirm it fails on the original version because of the
+   reported defect and passes after the fix.
+3. **Repeat the scenario in the browser.** After editing, return to the same screen in
+   the same environment and repeat the user's actions. Compare the visible result with
+   the expected result and check the interaction involved in the report.
+4. **Share an interactive Storybook review.** Gather the relevant stories into one
+   Storybook review. Open the link and verify that the stories are interactive. In your
+   report, give that one working link and say what to open, what to do and what result
+   to expect.
+
 ## Styles and root
 
 Load once in the existing application entry, in this order:
@@ -130,6 +169,12 @@ import { Button } from '@vini-ds/ui';
 ```
 
 Use public slots and props for content. The host owns business state and layout; VINi owns component internals. For an icon-only action supply an accessible name. Use the component contract and declarations for the exact API; a visual example alone is insufficient.
+
+For a Material Symbols glyph in `Button`, pass its name as a string, for example `startIcon="edit"`.
+The string applies the icon size for the chosen Button size. A plain `material-symbols-rounded`
+span passed as JSX keeps the global glyph size even when a local component wraps it. Use JSX slots
+for custom content such as SVGs or a VINi Loader. `review_source_usage` flags plain spans and simple
+same-file function wrappers in these slots when it can identify them in the changed source.
 
 ## Patterns and examples
 
@@ -235,8 +280,18 @@ not exports of the UI package. Read all returned limitations and copy every list
 | `login-card` | Default `AuthenticationExample`, `story="CardLogin"`, `links` with `forgotPassword`, `signUp`, `terms`, `privacy`. |
 | `login-split` | Default `AuthenticationExample`, `story="SplitLogin"`, the same required `links`. |
 
+Atlas lists Application shell and Авторизация under Patterns. In MCP look under
+`vini://examples` for `vini://examples/application-shell/details`,
+`vini://examples/dashboard-inset/details`, `vini://examples/dashboard-panel/details`,
+`vini://examples/login-card/details` and `vini://examples/login-split/details`.
+The Atlas variants include `vini://examples/atlas-pattern-authentication-card-login/details`
+and `vini://examples/atlas-pattern-authentication-split-login/details`.
+Check the installed manifest for each example. In the full Atlas projection each dashboard
+has six files including `SHADCN-LICENSE.txt`. Preserve all notices.
+
 Both dashboards include `DashboardAreaChart.jsx`, its CSS module and
-`DashboardAreaChart.licenses.jsx`. Declare `recharts@3.10.1` directly and preserve the notices.
+`DashboardAreaChart.licenses.jsx`. Declare `recharts@3.10.1` and `react-is` directly in the
+application that copies the chart. Match `react-is` to the installed React version and preserve the notices.
 Both login entries share one JSX/CSS pair and accept optional `linkTarget`, `onSubmit(event)`
 and `onProvider(id)` callbacks. Provider IDs are `google`, `apple`, `sso` and `yandex`.
 The package projection checks selected component exports and required variant values; the
@@ -339,6 +394,11 @@ Complete the browser walkthrough in [Product context and page assembly](#product
 
 ### Run the form self-review
 
+Use Field for general composition. In `vini://patterns/form-transaction` standard text
+fields require FormField with `controlId` and `renderControl`. A single enabled submit
+normally uses primary. This reference requires secondary because of its recorded contrast
+limitation. Explain the scoped exception in `secondaryActionReason`.
+
 Start with `review_screen({uiVersion, scenario: "form"})`. Use the product's test preview and fixtures. The local runner uses the consumer's TypeScript, Playwright Chromium and axe-core installations. Keep the page, source entry and dependencies on the same build. Select the tsconfig that actually includes the changed form. For a configless JSX fixture pass `entry: "src/App.jsx"`.
 
 In a local test driver that defines your form's readiness and state assertions, run:
@@ -368,4 +428,30 @@ The initial capture checks the rendered VINi Button variant of the single visibl
 
 ### Check an integrated chat
 
-Read `vini://patterns/chat`, the installed Chat component contract and the linked Atlas example. Build the consuming application, then run `reviewChat` from `@vini-ds/agent/chat-review` against its preview using the project's Playwright Chromium. Pass the project root and targets with `name`, `historyName`, `composerName`, `question` and `open({page, theme, width})`. In `open`, prepare deterministic responses and open the app's route. Return a reply with at least one paragraph and one list item. Each target may add `scenarios` with an `action` and an async `run({page, composer, viewport, reply, record})`; `record(action, expected, actual)` includes the case in the same report. Use fresh browser contexts for all light/dark and ordinary/narrow combinations. Treat any failed observation as a failing check in the consumer command.
+Whenever you introduce Chat or finish an authorized VINi update in an app that uses Chat, run the browser check before handoff. Read `vini://patterns/chat`, the installed component contract and the linked Atlas example. Identify every affected screen or mode in the app and open the routes users actually use.
+
+Reuse the project's existing command if it builds the app and calls `reviewChat` from the installed agent package. Otherwise add the call to the existing Playwright Chromium workflow and run it. Give each screen a distinct name. Each `open({page, theme, width})` prepares deterministic data and opens a ready built preview. The defaults use fresh contexts in light and dark themes at ordinary and narrow widths.
+
+```js
+import { reviewChat } from '@vini-ds/agent/chat-review';
+
+const targets = [
+  { name: 'Assistant', historyName: 'History', composerName: 'Ask', question: 'Which records?',
+    open: openAssistant, scenarios: [checkSourceDisclosureAndReturn] },
+  { name: 'Channel', mode: 'conversation', submit: 'enter',
+    composerName: 'Message', question: 'Ready', open: openChannel },
+  { name: 'Create topic', mode: 'topic', submit: 'button', publishName: 'Publish',
+    composerName: 'Title', question: 'Schedule', open: openNewTopic,
+    publishedTopic: ({ page, question }) => page.getByRole('heading', { name: question, exact: true }) },
+];
+const report = await reviewChat({ browser, projectRoot: process.cwd(), targets });
+const chatTargets = targets.map(target => target.name);
+```
+
+- Omit both options for the original `assistant` / `enter` workflow and report format. The runner checks history, immediate Escape and focus return, reopening the menu, Shift+Enter, Enter, a new `[data-chat-response]` with a paragraph and list item, measured typography and scrolling. Keep the source checks in product `scenarios`. Each scenario has an `action` and a `run({ page, record })` callback. Use `record(action, expected, actual)` for source disclosure, navigation and return, stop or retry as applicable.
+- Choose `conversation` / `enter` for messages between people. Keep published text visible in ChatMessages. Shift+Enter must add a line without sending. Enter must add exactly one more matching message and clear the draft. The runner measures scrolling and composer position without waiting for history or a reply.
+- Choose `topic` / `button` for a creation form. Supply the exact accessible button name in `publishName`. Return a Playwright locator for the published title from `publishedTopic`. It must identify the visible result text matching the draft, including any earlier matches. The runner clicks the button and requires one new match. The form can close on success.
+
+Missing elements never change the mode. Other mode and submit combinations are invalid. For explicit targets keep the runner's `mode` and `submit` on every observation. The screen review lists only inapplicable steps in `notApplicable`. Missing or `not-checked` required steps stay in `pending` and real failures stay in `findings`.
+
+Save the JSON report before asserting success so failed runs keep their evidence. Make the consumer command fail when `report.passed` is false. Call `review_screen` with `{ uiVersion, scenario: "chat", chatTargets, chatRun: report }`. Use the installed UI version and the names of all intended screens in `chatTargets`, including any screen the run could not reach. Include the screen, theme, width, action, expected and actual results from `findings` in the handoff. Report items in `pending` with the step that stopped and the reason. A build or an inspected screenshot leaves the browser interaction unverified. After a fix, rerun against the rebuilt preview.
