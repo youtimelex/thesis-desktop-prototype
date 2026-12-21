@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test tests/model.test.ts",
     "test:acceptance": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.mjs && npm run build && playwright test --config tests/acceptance.config.ts",
     "test:browser": "playwright test",
+    "design:report": "node design-review/run.mjs",
     "test:assistant-chat": "npm run build && playwright test --config tests/chat-review.config.ts"
   },
   "dependencies": {
