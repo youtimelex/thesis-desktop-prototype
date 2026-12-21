@@ -29,13 +29,44 @@ export async function compareImages(directory) {
           ctx.drawImage(image, 0, 0);
           return { canvas, data: ctx.getImageData(0, 0, width, height).data };
         }));
+        // Count on the originals. Group neighbouring pixels only for the overlay.
+        const tile = 8;
+        const cols = Math.ceil(width / tile);
+        const rows = Math.ceil(height / tile);
+        const hits = new Uint8Array(cols * rows);
         let changed = 0;
         for (let i = 0; i < before.data.length; i += 4) {
           if (Math.abs(before.data[i] - after.data[i]) > 16 ||
               Math.abs(before.data[i+1] - after.data[i+1]) > 16 ||
-              Math.abs(before.data[i+2] - after.data[i+2]) > 16) changed++;
+              Math.abs(before.data[i+2] - after.data[i+2]) > 16) {
+            changed++;
+            const pixel = i / 4;
+            const x = pixel % width, y = Math.floor(pixel / width);
+            hits[Math.floor(y * rows / height) * cols + Math.floor(x * cols / width)]++;
+          }
         }
-        return { changed, before: before.canvas.toDataURL('image/webp', 0.9),
+        let mask;
+        if (changed) {
+          const overlay = document.createElement('canvas');
+          overlay.width = cols;
+          overlay.height = rows;
+          const ctx = overlay.getContext('2d');
+          ctx.fillStyle = '#ff2789';
+          // Make isolated edits visible even when the preview shrinks a 1920px shot.
+          const sparse = hits.filter(Boolean).length <= 8;
+          for (let i = 0; i < hits.length; i++) {
+            if (!hits[i]) continue;
+            const x = i % cols, y = Math.floor(i / cols);
+            if (sparse) {
+              ctx.globalAlpha = 0.4;
+              ctx.fillRect(x - 1, y - 1, 3, 3);
+            }
+            ctx.globalAlpha = sparse || hits[i] > tile ? 1 : 0.55;
+            ctx.fillRect(x, y, 1, 1);
+          }
+          mask = overlay.toDataURL('image/png');
+        }
+        return { changed, mask, before: before.canvas.toDataURL('image/webp', 0.9),
           after: after.canvas.toDataURL('image/webp', 0.9) };
       }, { urls: paths.map(path => 'data:image/png;base64,' + readFileSync(path).toString('base64')),
         width: spec.width, height: spec.height });

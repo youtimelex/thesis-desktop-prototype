@@ -29,12 +29,16 @@ function pairCard(pair) {
   const description = `${title} · ${width} × ${height} · ${themeName(theme)}`;
   const share = (changed / (width * height) * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   const result = missing ? 'Нет пары' : changed ? `Различаются ${share === '0' ? '&lt; 0,01' : share}% пикселей` : 'Различий не найдено';
-  return `<article id="${key}">
+  const highlight = !missing && changed && pair.mask;
+  return `<article id="${key}" data-theme="${theme}">
     <div class="label"><strong>${description}</strong><span>${result}</span></div>
     ${missing ? '<p>Проверьте журнал Playwright для этого экрана.</p>' : `
+    ${highlight ? '<p class="legend">На снимке «После» выделены изменения, включая сдвиги и места удалённых элементов.</p>' : ''}
     <div class="images">
       <figure><figcaption>До</figcaption><img loading="lazy" src="${pair.before}" width="${width}" height="${height}" alt="До · ${description}"></figure>
-      <figure><figcaption>После</figcaption><img loading="lazy" src="${pair.after}" width="${width}" height="${height}" alt="После · ${description}"></figure>
+      <figure><figcaption>После</figcaption><img loading="lazy" src="${pair.after}" width="${width}" height="${height}" alt="После · ${description}">
+        ${highlight ? `<img class="mask" loading="lazy" src="${pair.mask}" width="${width}" height="${height}" alt="">` : ''}
+      </figure>
     </div>`}
   </article>`;
 }
@@ -88,8 +92,9 @@ export function render({ base, mergeBase = base, head, notes, files, pairs, chec
           <div role="group" aria-label="Тема" data-group="theme">${buttons(themes.map(id => ({ id })), v => themeName(v.id))}</div>
         </div>
         <div class="bar bottom">
-          <div role="group" aria-label="Сравнение" data-group="mode">${buttons([{id:'both',t:'Рядом'},{id:'before',t:'До'},{id:'after',t:'После'},{id:'split',t:'Шторка'}], v=>v.t)}</div>
+          <div role="group" aria-label="Сравнение" data-group="mode">${buttons([{id:'both',t:'Рядом'},{id:'before',t:'До'},{id:'after',t:'После'},{id:'split',t:'Шторка'},{id:'changes',t:'Изменения'}], v=>v.t)}</div>
           <input type="range" min="0" max="100" value="50" aria-label="Граница до и после" hidden>
+          <label class="intensity" hidden>Яркость подсветки <input type="range" min="0" max="100" value="45"></label>
         </div>
       </div>
       <div id="shots" aria-live="polite">${pairs.map(pairCard).join('')}</div>

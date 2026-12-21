@@ -7,6 +7,28 @@ test('matrix pairs use unique keys for every theme and size', () => {
   assert.equal(new Set(matrix.map(row => row.key)).size, 12);
 });
 
+test('only changed, complete pairs have a highlight over the after image', () => {
+  const mask = 'data:image/png;base64,AAAA';
+  const html = render({
+    base: 'a'.repeat(40), head: 'b'.repeat(40), files: [], checks: [], failures: [],
+    vini: { sources: [], chat: { findings: [], pending: [] } },
+    pairs: [
+      { ...matrix[0], before: 'old', after: 'new', changed: 1, mask },
+      { ...matrix[1], before: 'same', after: 'same', changed: 0 },
+      { ...matrix[2], missing: true },
+    ],
+  });
+  assert.match(html, /aria-pressed="false" data-value="changes">Изменения/);
+  assert.match(html, /1 из 2 пар/);
+  const [changed, same, missing] = html.match(/<article\b[\s\S]*?<\/article>/g);
+  assert.match(changed, /&lt; 0,01%/);
+  assert.match(changed, /src="new"[^>]*>\s*<img class="mask"/);
+  assert.ok(changed.includes(mask));
+  assert.match(same, /Различий не найдено/);
+  assert.match(missing, /Нет пары/);
+  assert.doesNotMatch(same + missing, /class="(?:mask|legend)"/);
+});
+
 test('missing, skipped, retried and failed scenarios cannot silently turn green', () => {
   assert.deepEqual(scenarios(null), []);
   const tests = ['passed', 'skipped', 'failed', 'passed'].map((status, i) => ({

@@ -73,7 +73,7 @@ revision(root, head);
 revision(baseDir, base);
 const report = { base, mergeBase, head, notes, files, pairs, checks, vini, failures };
 writeFileSync(join(dir, 'results.json'), JSON.stringify({ ...report,
-  pairs: pairs.map(({ before, after, ...metrics }) => metrics) }, null, 2));
+  pairs: pairs.map(({ before, after, mask, ...metrics }) => metrics) }, null, 2));
 writeFileSync(join(output, 'report.html'), render(report));
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'report_ready=true\n');
 console.log('test-results/design-review/report.html', base, '→', head);
